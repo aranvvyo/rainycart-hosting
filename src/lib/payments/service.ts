@@ -1,0 +1,333 @@
+import 'server-only';
+import crypto from 'node:crypto';
+import type { Currency, Payment } from '@prisma/client';
+import { prisma } from '../prisma';
+import type { AuthUser } from '../auth';
+import { getEffectiveRate } from '../currency';
+import { getFamGatewayConfig, getNowPaymentsConfig } from '../settings';
+import { roundMoney } from '../format';
+import { audit, logApi } from '../http';
+import { notify } from '../notifications';
+import { OrderPaymentError, settleOrder } from '../orders';
+import { createFamOrder, verifyFamOrder, FamGatewayError } from './famgateway';
+import { createNowInvoice, NowPaymentsError } from './nowpayments';
+
+export class PaymentError extends Error {
+  status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.name = 'PaymentError';
+    this.status = status;
+  }
+}
+
+export interface PaymentInstructions {
+  paymentId: string;
+  orderId: string;
+  orderNumber: string;
+  gateway: string;
+  status: string;
+  currency: Currency;
+  amount: number;
+  baseCurrencyAmount: number;
+  settlementCurrency: Currency;
+  settlementAmount: number;
+  settlementExchangeRate: number;
+  checkoutUrl: string | null;
+  qrUrl: string | null;
+  upiIntent: string | null;
+  expiresAt: string | null;
+  orderStatus: string;
+  alreadyPaid?: boolean;
+}
+
+function appUrl(): string {
+  return (process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
+}
+
+function toInstructions(payment: Payment, order: { id: string; orderNumber: string; status: string }): PaymentInstructions {
+  return {
+    paymentId: payment.id,
+    orderId: order.id,
+    orderNumber: order.orderNumber,
+    gateway: payment.gateway,
+    status: payment.status,
+    currency: payment.currency,
+    amount: Number(payment.amount),
+    baseCurrencyAmount: Number(payment.baseCurrencyAmount),
+    settlementCurrency: payment.settlementCurrency,
+    settlementAmount: Number(payment.settlementAmount),
+    settlementExchangeRate: Number(payment.settlementExchangeRate),
+    checkoutUrl: payment.providerCheckoutUrl,
+    qrUrl: payment.qrUrl,
+    upiIntent: payment.upiIntent,
+    expiresAt: payment.expiresAt?.toISOString() ?? null,
+    orderStatus: order.status,
+  };
+}
+
+function parseFamExpiry(value: string | undefined): Date {
+  // FamGateway returns IST timestamps like "01-10-2026 17:20:00".
+  if (value) {
+    const match = value.match(/^(\d{2})-(\d{2})-(\d{4})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/);
+    if (match) {
+      const [, dd, mm, yyyy, hh, mi, ss] = match;
+      const utcMillis = Date.UTC(Number(yyyy), Number(mm) - 1, Number(dd), Number(hh), Number(mi), Number(ss ?? '0')) - 5.5 * 3600 * 1000;
+      return new Date(utcMillis);
+    }
+  }
+  return new Date(Date.now() + 10 * 60 * 1000);
+}
+
+/**
+ * Starts (or resumes) a payment attempt for an order.
+ * Settlement currency is explicit: FamGateway settles in INR, NOWPayments invoices settle in USD.
+ * The order's display currency never changes silently.
+ */
+export async function startPayment(
+  user: Pick<AuthUser, 'id' | 'name' | 'email' | 'phone'>,
+  orderId: string,
+  gateway: string
+): Promise<PaymentInstructions> {
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    include: { items: true, payments: true, invoice: true },
+  });
+  if (!order || order.userId !== user.id) throw new PaymentError('Order not found.', 404);
+  if (order.status === 'ACTIVE' || order.status === 'PAID' || order.status === 'PROVISIONING') {
+    const lastPayment = order.payments.find((p) => p.status === 'SUCCESS') ?? order.payments[order.payments.length - 1];
+    if (!lastPayment) throw new PaymentError('This order is already paid.', 409);
+    return { ...toInstructions(lastPayment, order), alreadyPaid: true };
+  }
+  if (order.status !== 'PENDING_PAYMENT' && order.status !== 'FAILED') {
+    throw new PaymentError(`This order cannot be paid while its status is ${order.status}.`, 409);
+  }
+  if (gateway === 'wallet') {
+    const res = await settleOrder(order.id, { gateway: 'wallet', walletDebitUserId: user.id });
+    const payment = await prisma.payment.findUnique({ where: { idempotencyKey: `wallet:${order.id}` } });
+    const refreshed = await prisma.order.findUnique({ where: { id: order.id } });
+    if (!payment || !refreshed) throw new PaymentError('Wallet payment could not be completed.', 500);
+    return { ...toInstructions(payment, refreshed), alreadyPaid: res.alreadyProcessed };
+  }
+
+  const existingPending = order.payments.find(
+    (p) => p.gateway === gateway && p.status === 'PENDING' && p.expiresAt && p.expiresAt > new Date() && p.providerCheckoutUrl
+  );
+  if (existingPending) return toInstructions(existingPending, order);
+  for (const stale of order.payments.filter((p) => p.gateway === gateway && p.status === 'PENDING' && p.expiresAt && p.expiresAt <= new Date())) {
+    await prisma.payment.update({ where: { id: stale.id }, data: { status: 'EXPIRED', failureReason: 'Checkout session expired.' } });
+  }
+
+  if (gateway === 'famgateway') {
+    const config = await getFamGatewayConfig();
+    if (!config.enabled || !config.apiKey) {
+      throw new PaymentError('FamGateway is not enabled. Configure the API key in Admin → Payment Gateways.', 503);
+    }
+    const inrRate = await getEffectiveRate('INR');
+    const settlementAmount = roundMoney(Number(order.baseTotalUsd) * inrRate);
+    let providerOrder;
+    try {
+      providerOrder = await createFamOrder({
+        apiKey: config.apiKey,
+        amountInr: settlementAmount,
+        customerName: user.name,
+        customerEmail: user.email,
+        customerPhone: user.phone ?? undefined,
+        redirectUrl: `${appUrl()}/checkout/success?order=${order.id}`,
+        webhookUrl: `${appUrl()}/api/webhooks/famgateway`,
+      });
+    } catch (error) {
+      const message = error instanceof FamGatewayError ? error.message : 'Could not create the FamGateway order.';
+      throw new PaymentError(message, error instanceof FamGatewayError && error.status ? 502 : 502);
+    }
+    const existingProvider = await prisma.payment.findUnique({
+      where: { gateway_providerOrderId: { gateway: 'famgateway', providerOrderId: providerOrder.order_id } },
+    });
+    if (existingProvider) {
+      const freshOrder = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+      return toInstructions(existingProvider, freshOrder);
+    }
+    const payment = await prisma.payment.create({
+      data: {
+        userId: user.id,
+        orderId: order.id,
+        invoiceId: order.invoice?.id ?? null,
+        gateway: 'famgateway',
+        method: 'upi',
+        status: 'PENDING',
+        currency: order.currency,
+        amount: order.total,
+        baseCurrencyAmount: order.baseTotalUsd,
+        exchangeRate: order.exchangeRate,
+        settlementCurrency: 'INR',
+        settlementAmount,
+        settlementExchangeRate: inrRate,
+        providerOrderId: providerOrder.order_id,
+        providerCheckoutUrl: providerOrder.checkout_url ?? null,
+        qrUrl: providerOrder.qr_url ?? null,
+        upiIntent: providerOrder.upi_intent ?? null,
+        rawResponse: JSON.parse(JSON.stringify(providerOrder)) as object,
+        expiresAt: parseFamExpiry(providerOrder.expires_at_ist),
+      },
+    });
+    await audit({
+      userId: user.id,
+      action: 'payment.started',
+      entity: 'Order',
+      entityId: order.id,
+      metadata: { gateway: 'famgateway', providerOrderId: providerOrder.order_id, settlementAmount, settlementCurrency: 'INR' },
+    });
+    return toInstructions(payment, order);
+  }
+
+  if (gateway === 'nowpayments') {
+    const config = await getNowPaymentsConfig();
+    if (!config.enabled || !config.apiKey || !config.ipnSecret) {
+      throw new PaymentError('Cryptocurrency payments are not enabled. Configure NOWPayments in Admin → Cryptocurrency.', 503);
+    }
+    let invoice;
+    try {
+      invoice = await createNowInvoice(config.apiKey, {
+        priceAmountUsd: Number(order.baseTotalUsd),
+        orderId: order.orderNumber,
+        description: `RainyCart order ${order.orderNumber}`,
+        ipnCallbackUrl: `${appUrl()}/api/webhooks/nowpayments`,
+        successUrl: `${appUrl()}/checkout/success?order=${order.id}`,
+        cancelUrl: `${appUrl()}/checkout?product=${encodeURIComponent(order.items[0]?.productSlug ?? '')}&cancelled=1`,
+      });
+    } catch (error) {
+      const message = error instanceof NowPaymentsError ? error.message : 'Could not create the NOWPayments invoice.';
+      throw new PaymentError(message, 502);
+    }
+    const providerOrderId = String(invoice.id);
+    const existingProvider = await prisma.payment.findUnique({
+      where: { gateway_providerOrderId: { gateway: 'nowpayments', providerOrderId } },
+    });
+    if (existingProvider) {
+      const freshOrder = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+      return toInstructions(existingProvider, freshOrder);
+    }
+    const payment = await prisma.payment.create({
+      data: {
+        userId: user.id,
+        orderId: order.id,
+        invoiceId: order.invoice?.id ?? null,
+        gateway: 'nowpayments',
+        method: 'crypto',
+        status: 'PENDING',
+        currency: order.currency,
+        amount: order.total,
+        baseCurrencyAmount: order.baseTotalUsd,
+        exchangeRate: order.exchangeRate,
+        // Crypto invoices are always denominated in USD; the UI shows this before confirmation.
+        settlementCurrency: 'USD',
+        settlementAmount: order.baseTotalUsd,
+        settlementExchangeRate: 1,
+        providerOrderId,
+        providerCheckoutUrl: invoice.invoice_url,
+        rawResponse: JSON.parse(JSON.stringify(invoice)) as object,
+        expiresAt: invoice.valid_till ? new Date(invoice.valid_till) : new Date(Date.now() + 60 * 60 * 1000),
+      },
+    });
+    await audit({
+      userId: user.id,
+      action: 'payment.started',
+      entity: 'Order',
+      entityId: order.id,
+      metadata: { gateway: 'nowpayments', invoiceId: providerOrderId, settlementAmount: Number(order.baseTotalUsd), settlementCurrency: 'USD' },
+    });
+    return toInstructions(payment, order);
+  }
+
+  throw new PaymentError('Unsupported payment method.', 400);
+}
+
+/**
+ * Server-to-server reconciliation for FamGateway. Called by status polling after the checkout redirect
+ * and by the webhook. The API key is only ever used on the server.
+ */
+export async function reconcileFamPayments(orderId: string): Promise<{ checked: number; settled: boolean; orderStatus: string | null }> {
+  const config = await getFamGatewayConfig();
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    include: { payments: { where: { gateway: 'famgateway', status: { in: ['PENDING', 'UNDERPAID'] } } } },
+  });
+  if (!order) return { checked: 0, settled: false, orderStatus: null };
+  if (!config.apiKey) return { checked: 0, settled: false, orderStatus: order.status };
+  let checked = 0;
+  let settled = false;
+  for (const payment of order.payments) {
+    if (!payment.providerOrderId) continue;
+    checked += 1;
+    try {
+      const verification = await verifyFamOrder(config.apiKey, payment.providerOrderId);
+      const paidEnough = verification.amount === null || verification.amount + 0.01 >= Number(payment.settlementAmount);
+      const eventId = `verify:${payment.providerOrderId}:${verification.utr ?? verification.transactionId ?? verification.status}`;
+      await prisma.paymentGatewayTransaction.upsert({
+        where: { gateway_eventId: { gateway: 'famgateway', eventId } },
+        create: {
+          paymentId: payment.id,
+          gateway: 'famgateway',
+          eventId,
+          reference: verification.utr ?? verification.transactionId,
+          type: 'verify-order',
+          status: verification.status || 'unknown',
+          amount: verification.payableAmount,
+          currency: 'INR',
+          signatureValid: true,
+          payload: JSON.parse(JSON.stringify(verification.raw)) as object,
+        },
+        update: { status: verification.status || 'unknown' },
+      });
+      if (verification.paid && paidEnough) {
+        const result = await settleOrder(order.id, {
+          gateway: 'famgateway',
+          paymentId: payment.id,
+          providerPaymentId: verification.utr ?? verification.transactionId ?? undefined,
+          raw: verification.raw,
+        });
+        settled = !result.alreadyProcessed || result.status !== 'PENDING_PAYMENT';
+        if (settled) break;
+      } else if (verification.paid && !paidEnough) {
+        await prisma.payment.update({
+          where: { id: payment.id },
+          data: { status: 'UNDERPAID', failureReason: 'Amount received is lower than the order amount.' },
+        });
+        await notify(payment.userId, {
+          title: 'Underpayment received',
+          body: `We received less than the expected amount for order ${order.orderNumber}. Our billing team will contact you.`,
+          type: 'WARNING',
+          link: '/dashboard/transactions',
+        });
+      } else if (['failed', 'cancelled', 'canceled', 'expired'].includes(verification.status)) {
+        await prisma.payment.update({
+          where: { id: payment.id },
+          data: {
+            status: verification.status === 'failed' ? 'FAILED' : verification.status === 'expired' ? 'EXPIRED' : 'CANCELLED',
+            failureReason: `FamGateway status: ${verification.status}`,
+          },
+        });
+      } else if (payment.expiresAt && payment.expiresAt < new Date()) {
+        await prisma.payment.update({ where: { id: payment.id }, data: { status: 'EXPIRED', failureReason: 'Checkout session expired.' } });
+      }
+    } catch (error) {
+      await logApi({
+        source: 'famgateway:reconcile',
+        method: 'VERIFY',
+        path: `/verify-order.php?order_id=${payment.providerOrderId}`,
+        ok: false,
+        reference: order.orderNumber,
+        error: error instanceof Error ? error.message : 'Verification failed',
+      });
+    }
+  }
+  const fresh = await prisma.order.findUnique({ where: { id: order.id }, select: { status: true } });
+  return { checked, settled, orderStatus: fresh?.status ?? null };
+}
+
+/** Creates a deterministic webhook event id from the raw body. */
+export function webhookEventId(rawBody: string): string {
+  return crypto.createHash('sha256').update(rawBody).digest('hex');
+}
+
+export { OrderPaymentError };

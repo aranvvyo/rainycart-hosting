@@ -1,0 +1,587 @@
+import { NextRequest } from 'next/server';
+import { z } from 'zod';
+import { can, getCurrentUser, verifyCsrf, type AuthUser } from '@/lib/auth';
+import { encryptSecret } from '@/lib/crypto';
+import { clearRatesCache, getCurrencySettings, getEffectiveRates, syncRates } from '@/lib/currency';
+import { CURRENCIES, CURRENCY_CODES, type PermissionKey } from '@/lib/constants';
+import { audit, fail, getClientIp, ok, rateLimit, tooMany } from '@/lib/http';
+import { notify } from '@/lib/notifications';
+import { prisma } from '@/lib/prisma';
+import { activateManualService, provisionOrder, ProvisioningError } from '@/lib/provisioning';
+import {
+  suspendHostingService,
+  syncPanel,
+  terminateHostingService,
+  testPanelConnection,
+  unsuspendHostingService,
+  PterodactylError,
+} from '@/lib/provisioning/pterodactyl';
+import { setFamGatewayConfig, setNowPaymentsConfig, setSetting, getFamGatewayConfig, getNowPaymentsConfig } from '@/lib/settings';
+
+export const dynamic = 'force-dynamic';
+
+const PERMISSION_FOR: Record<string, PermissionKey> = {
+  products: 'products.manage', configurations: 'products.manage', addons: 'products.manage',
+  orders: 'orders.manage', services: 'orders.manage',
+  wallets: 'wallets.manage', customers: 'customers.manage',
+  suppliers: 'suppliers.manage', pterodactyl: 'suppliers.manage',
+  gateways: 'payments.manage', currency: 'settings.manage',
+  coupons: 'coupons.manage', affiliates: 'affiliates.manage', resellers: 'resellers.manage',
+  tickets: 'tickets.manage', notifications: 'customers.manage', settings: 'settings.manage',
+};
+
+function guard(user: AuthUser, segment: string) {
+  const perm = PERMISSION_FOR[segment];
+  if (!perm || !can(user, perm)) return fail('You do not have permission for this action.', 403);
+  return null;
+}
+
+export async function GET(_request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  const user = await getCurrentUser();
+  if (!user) return fail('Sign in first.', 401);
+  const { path } = await context.params;
+  const denied = guard(user, path[0]);
+  if (denied) return denied;
+
+  switch (path[0]) {
+    case 'products':
+      return ok(await prisma.product.findMany({ orderBy: { sortOrder: 'asc' }, include: { configurations: { orderBy: { sortOrder: 'asc' } }, addons: { orderBy: { sortOrder: 'asc' } }, supplier: true, pterodactylPanel: true } }));
+    case 'suppliers':
+      return ok(await prisma.supplier.findMany({ orderBy: { createdAt: 'asc' } }));
+    case 'pterodactyl':
+      return ok(await prisma.pterodactylPanel.findMany({ orderBy: { createdAt: 'asc' } }));
+    case 'gateways': {
+      const [fam, now] = await Promise.all([getFamGatewayConfig(), getNowPaymentsConfig()]);
+      return ok({ famgateway: { enabled: fam.enabled, configured: fam.configured }, nowpayments: { enabled: now.enabled, configured: now.configured, ipnConfigured: Boolean(now.ipnSecret) } });
+    }
+    case 'currency': {
+      const [rates, settings] = await Promise.all([prisma.currencyRate.findMany(), getCurrencySettings()]);
+      return ok({ rates, settings, effective: await getEffectiveRates() });
+    }
+    case 'coupons':
+      return ok(await prisma.coupon.findMany({ orderBy: { createdAt: 'desc' } }));
+    case 'affiliates':
+      return ok(await prisma.affiliate.findMany({ orderBy: { createdAt: 'desc' }, include: { user: { select: { name: true, email: true } }, _count: { select: { referrals: true, commissions: true } } } }));
+    case 'resellers':
+      return ok(await prisma.reseller.findMany({ orderBy: { createdAt: 'desc' }, include: { user: { select: { name: true, email: true } }, _count: { select: { orders: true, services: true, apiKeys: true } } } }));
+    default:
+      return fail('Unknown admin resource.', 404);
+  }
+}
+
+export async function POST(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  const user = await getCurrentUser();
+  if (!user) return fail('Sign in first.', 401);
+  if (!verifyCsrf(request)) return fail('Cross-site request blocked.', 403);
+  const limited = rateLimit(`admin-api:${user.id}`, 120, 60 * 1000);
+  if (!limited.allowed) return tooMany(limited.retryAfter);
+  const { path } = await context.params;
+  const denied = guard(user, path[0]);
+  if (denied) return denied;
+  const body = await request.json().catch(() => ({}));
+  const ip = getClientIp(request);
+  const [seg, id, action] = path;
+
+  try {
+    /* ------------------------------- Products ------------------------------ */
+    if (seg === 'products' && path.length === 1) {
+      const parsed = productSchema.safeParse(body);
+      if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the product form.', 422);
+      const product = await prisma.product.create({ data: buildProductData(parsed.data) as never });
+      await audit({ userId: user.id, action: 'product.created', entity: 'Product', entityId: product.id, ip });
+      return ok(product);
+    }
+    if (seg === 'products' && id && action === 'configurations') {
+      const parsed = z.object({ name: z.string().trim().min(1).max(80), cpuCores: z.number().min(0).max(512), memoryMb: z.number().int().min(128).max(4_000_000), diskMb: z.number().int().min(128).max(100_000_000), bandwidthTb: z.number().int().min(1).max(100_000), priceDeltaUsd: z.number().min(-100000).max(100000), isDefault: z.boolean().optional() }).safeParse(body);
+      if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the configuration values.', 422);
+      const config = await prisma.$transaction(async (tx) => {
+        if (parsed.data.isDefault) await tx.productConfiguration.updateMany({ where: { productId: id }, data: { isDefault: false } });
+        return tx.productConfiguration.create({ data: { productId: id, ...parsed.data, isDefault: Boolean(parsed.data.isDefault) } });
+      });
+      await audit({ userId: user.id, action: 'product.configuration_added', entity: 'Product', entityId: id, ip });
+      return ok(config);
+    }
+    if (seg === 'products' && id && action === 'addons') {
+      const parsed = z.object({ name: z.string().trim().min(1).max(80), description: z.string().trim().max(300).optional().nullable(), priceUsd: z.number().min(0).max(100000), isActive: z.boolean().optional() }).safeParse(body);
+      if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the add-on values.', 422);
+      const addon = await prisma.productAddon.create({ data: { productId: id, name: parsed.data.name, description: parsed.data.description || null, priceUsd: parsed.data.priceUsd, isActive: parsed.data.isActive ?? true } });
+      await audit({ userId: user.id, action: 'product.addon_added', entity: 'Product', entityId: id, ip });
+      return ok(addon);
+    }
+    /* ------------------------------- Suppliers ----------------------------- */
+    if (seg === 'suppliers' && path.length === 1) {
+      const parsed = supplierSchema.safeParse(body);
+      if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the supplier form.', 422);
+      const supplier = await prisma.supplier.create({ data: buildSupplierData(parsed.data) as never });
+      await audit({ userId: user.id, action: 'supplier.created', entity: 'Supplier', entityId: supplier.id, ip });
+      return ok(supplier);
+    }
+    if (seg === 'suppliers' && id && action === 'test') {
+      const supplier = await prisma.supplier.findUnique({ where: { id } });
+      if (!supplier) return fail('Supplier not found.', 404);
+      const message = supplier.driver === 'MANUAL' ? 'Manual fulfilment driver: no provider API is connected. Orders for this supplier stay pending until an administrator activates them.' : 'No verified API driver is configured for this supplier yet. Its orders stay pending until activated manually.';
+      const updated = await prisma.supplier.update({ where: { id }, data: { lastTestedAt: new Date(), lastStatus: 'MANUAL', lastError: null } });
+      await audit({ userId: user.id, action: 'supplier.tested', entity: 'Supplier', entityId: id, ip });
+      return ok({ ok: true, message, supplier: updated });
+    }
+    /* ----------------------------- Pterodactyl ----------------------------- */
+    if (seg === 'pterodactyl' && path.length === 1) {
+      const parsed = panelSchema.safeParse(body);
+      if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the panel form.', 422);
+      if (!parsed.data.applicationKey) return fail('Application API key is required.', 422);
+      const exists = await prisma.pterodactylPanel.findUnique({ where: { baseUrl: parsed.data.baseUrl } });
+      if (exists) return fail('A panel with this URL already exists.', 409);
+      const panel = await prisma.pterodactylPanel.create({
+        data: { name: parsed.data.name, baseUrl: parsed.data.baseUrl, applicationKeyEncrypted: encryptSecret(parsed.data.applicationKey as string), clientKeyEncrypted: parsed.data.clientKey ? encryptSecret(parsed.data.clientKey) : null, clientKeyNote: parsed.data.clientKeyNote || null, isActive: parsed.data.isActive ?? true },
+      });
+      await audit({ userId: user.id, action: 'pterodactyl.created', entity: 'PterodactylPanel', entityId: panel.id, ip });
+      return ok({ id: panel.id });
+    }
+    if (seg === 'pterodactyl' && id && action === 'test') {
+      const result = await testPanelConnection(id as string);
+      await audit({ userId: user.id, action: 'pterodactyl.tested', entity: 'PterodactylPanel', entityId: id, metadata: { ok: result.ok }, ip });
+      return ok(result);
+    }
+    if (seg === 'pterodactyl' && id && action === 'sync') {
+      const result = await syncPanel(id);
+      await audit({ userId: user.id, action: 'pterodactyl.synced', entity: 'PterodactylPanel', entityId: id, metadata: result, ip });
+      return ok(result);
+    }
+    /* -------------------------------- Orders ------------------------------- */
+    if (seg === 'orders' && id && action === 'retry') {
+      const result = await provisionOrder(id);
+      await audit({ userId: user.id, action: 'order.provision_retry', entity: 'Order', entityId: id, metadata: { ok: result.ok ?? false, skipped: result.skipped ?? false, manualPending: result.manualPending ?? false }, ip });
+      return ok({ result, message: result.skipped ? 'Provisioning was skipped: the order is not in a retryable state or another worker holds its lock.' : result.manualPending ? 'Manual setup is still required. Activate each pending service below once the server is delivered.' : 'Provisioning completed. Services on this order are now active.' });
+    }
+    if (seg === 'orders' && id && action === 'cancel') {
+      const order = await prisma.order.findUnique({ where: { id } });
+      if (!order) return fail('Order not found.', 404);
+      if (order.status !== 'PENDING_PAYMENT' && order.status !== 'FAILED') return fail('Only unpaid orders can be cancelled.', 409);
+      await prisma.$transaction([
+        prisma.order.update({ where: { id }, data: { status: 'CANCELLED' } }),
+        prisma.invoice.updateMany({ where: { orderId: id, status: { in: ['OPEN', 'OVERDUE'] } }, data: { status: 'VOID' } }),
+        prisma.payment.updateMany({ where: { orderId: id, status: 'PENDING' }, data: { status: 'CANCELLED', failureReason: 'Order cancelled by administrator.' } }),
+      ]);
+      await audit({ userId: user.id, action: 'order.cancelled', entity: 'Order', entityId: id, ip });
+      return ok({ cancelled: true });
+    }
+    if (seg === 'orders' && id && action === 'refund-wallet') {
+      const result = await refundOrderToWallet(id, user.id, user.email);
+      await audit({ userId: user.id, action: 'order.refunded_wallet', entity: 'Order', entityId: id, metadata: { amountUsd: result.amountUsd, orderNumber: result.orderNumber }, ip });
+      return ok(result);
+    }
+    /* ------------------------------- Services ------------------------------ */
+    if (seg === 'services' && id && action === 'activate') {
+      const parsed = z.object({ ipAddress: z.string().trim().min(3).max(100), hostname: z.string().trim().max(150).optional().nullable(), username: z.string().trim().max(100).optional().nullable(), password: z.string().max(300).optional().nullable(), note: z.string().trim().max(500).optional().nullable() }).safeParse(body);
+      if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Enter the server IP address.', 422);
+      const service = await activateManualService({ serviceId: id, adminId: user.id, ...parsed.data });
+      await audit({ userId: user.id, action: 'service.manual_activated', entity: 'HostingService', entityId: id, ip });
+      return ok({ status: service.status });
+    }
+    if (seg === 'services' && id && (action === 'suspend' || action === 'unsuspend' || action === 'terminate')) {
+      const service = await prisma.hostingService.findUnique({ where: { id }, include: { pterodactylMapping: true } });
+      if (!service) return fail('Service not found.', 404);
+      if (action === 'suspend') {
+        if (service.pterodactylMapping) await suspendHostingService(id);
+        else await prisma.hostingService.update({ where: { id }, data: { status: 'SUSPENDED', suspendedAt: new Date() } });
+      } else if (action === 'unsuspend') {
+        if (service.pterodactylMapping) await unsuspendHostingService(id);
+        else await prisma.hostingService.update({ where: { id }, data: { status: 'ACTIVE', suspendedAt: null } });
+      } else {
+        if (service.pterodactylMapping) await terminateHostingService(id);
+        else await prisma.hostingService.update({ where: { id }, data: { status: 'TERMINATED', cancellationRequestedAt: service.cancellationRequestedAt ?? new Date() } });
+      }
+      await audit({ userId: user.id, action: `service.${action}`, entity: 'HostingService', entityId: id, ip });
+      return ok({ done: true });
+    }
+    /* -------------------------------- Wallet ------------------------------- */
+    if (seg === 'wallets' && id && action === 'adjust') {
+      const parsed = z.object({ amountUsd: z.number().min(-100000).max(100000).refine((value) => value !== 0, 'Amount cannot be zero.'), description: z.string().trim().min(3).max(200) }).safeParse(body);
+      if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the adjustment values.', 422);
+      const amount = Math.round(parsed.data.amountUsd * 100) / 100;
+      const result = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Wallet" WHERE "userId" = ${id} FOR UPDATE`;
+        const wallet = await tx.wallet.upsert({ where: { userId: id }, create: { userId: id }, update: {} });
+        const next = Math.round((Number(wallet.balanceUsd) + amount) * 100) / 100;
+        if (next < 0) throw new Error('INSUFFICIENT');
+        const updated = await tx.wallet.update({ where: { id: wallet.id }, data: { balanceUsd: next } });
+        await tx.walletTransaction.create({ data: { walletId: wallet.id, userId: id, type: 'ADJUSTMENT', amountUsd: Math.abs(amount), balanceAfterUsd: updated.balanceUsd, description: parsed.data.description, createdById: user.id } });
+        return Number(updated.balanceUsd);
+      }).catch((error) => {
+        if (error instanceof Error && error.message === 'INSUFFICIENT') return null;
+        throw error;
+      });
+      if (result === null) return fail('This adjustment would make the wallet balance negative.', 409);
+      await notify(id, { title: 'Wallet adjusted', body: `An administrator ${amount > 0 ? 'credited' : 'debited'} $${Math.abs(amount).toFixed(2)}: ${parsed.data.description}`, type: amount > 0 ? 'SUCCESS' : 'WARNING', link: '/dashboard/wallet' });
+      await audit({ userId: user.id, action: 'wallet.adjusted', entity: 'Wallet', entityId: id, metadata: { amountUsd: amount, description: parsed.data.description }, ip });
+      return ok({ balanceUsd: result });
+    }
+    /* -------------------------------- Coupons ------------------------------ */
+    if (seg === 'coupons' && path.length === 1) {
+      const parsed = z.object({ code: z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{3,30}$/), description: z.string().trim().max(200).optional().nullable(), type: z.enum(['PERCENT', 'FIXED']), value: z.number().positive().max(100000), minOrderUsd: z.number().min(0).max(100000).optional(), maxUses: z.number().int().min(1).max(1_000_000).optional().nullable(), perUserLimit: z.number().int().min(1).max(100).optional(), expiresAt: z.string().optional().nullable(), isActive: z.boolean().optional() }).safeParse(body);
+      if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the coupon form.', 422);
+      if (parsed.data.type === 'PERCENT' && parsed.data.value > 100) return fail('Percentage discount cannot exceed 100%.', 422);
+      const exists = await prisma.coupon.findUnique({ where: { code: parsed.data.code } });
+      if (exists) return fail('A coupon with this code already exists.', 409);
+      const coupon = await prisma.coupon.create({ data: { code: parsed.data.code, description: parsed.data.description || null, type: parsed.data.type, value: parsed.data.value, minOrderUsd: parsed.data.minOrderUsd ?? 0, maxUses: parsed.data.maxUses ?? null, perUserLimit: parsed.data.perUserLimit ?? 1, expiresAt: parsed.data.expiresAt ? new Date(parsed.data.expiresAt) : null, isActive: parsed.data.isActive ?? true, createdById: user.id } });
+      await audit({ userId: user.id, action: 'coupon.created', entity: 'Coupon', entityId: coupon.id, metadata: { code: coupon.code }, ip });
+      return ok(coupon);
+    }
+    /* ------------------------------- Gateways ------------------------------ */
+    if (seg === 'gateways' && id === 'famgateway') {
+      const parsed = z.object({ enabled: z.boolean().optional(), apiKey: z.string().trim().max(300).optional() }).safeParse(body);
+      if (!parsed.success) return fail('Check the FamGateway settings.', 422);
+      await setFamGatewayConfig({ enabled: parsed.data.enabled, ...(parsed.data.apiKey !== undefined ? { apiKey: parsed.data.apiKey || null } : {}) });
+      await audit({ userId: user.id, action: 'gateway.famgateway_updated', entity: 'Settings', entityId: 'famgateway', ip });
+      return ok({ saved: true });
+    }
+    if (seg === 'gateways' && id === 'nowpayments') {
+      const parsed = z.object({ enabled: z.boolean().optional(), apiKey: z.string().trim().max(300).optional(), ipnSecret: z.string().trim().max(300).optional() }).safeParse(body);
+      if (!parsed.success) return fail('Check the NOWPayments settings.', 422);
+      await setNowPaymentsConfig({ enabled: parsed.data.enabled, ...(parsed.data.apiKey !== undefined ? { apiKey: parsed.data.apiKey || null } : {}), ...(parsed.data.ipnSecret !== undefined ? { ipnSecret: parsed.data.ipnSecret || null } : {}) });
+      await audit({ userId: user.id, action: 'gateway.nowpayments_updated', entity: 'Settings', entityId: 'nowpayments', ip });
+      return ok({ saved: true });
+    }
+    /* -------------------------------- Currency ----------------------------- */
+    if (seg === 'currency' && id === 'sync') {
+      const result = await syncRates(true);
+      clearRatesCache();
+      await audit({ userId: user.id, action: 'currency.synced', entity: 'CurrencyRate', metadata: result, ip });
+      if (!result.synced && result.error) return fail(`Provider sync failed: ${result.error}. Existing rates were kept.`, 502);
+      return ok(result);
+    }
+    /* -------------------------------- Tickets ------------------------------ */
+    if (seg === 'tickets' && id && action === 'reply') {
+      const parsed = z.object({ message: z.string().trim().min(2).max(5000) }).safeParse(body);
+      if (!parsed.success) return fail('Write a reply before sending.', 422);
+      const ticket = await prisma.supportTicket.findUnique({ where: { id } });
+      if (!ticket) return fail('Ticket not found.', 404);
+      if (ticket.status === 'CLOSED') return fail('This ticket is closed.', 409);
+      await prisma.$transaction([
+        prisma.ticketMessage.create({ data: { ticketId: id, userId: user.id, isStaff: true, body: parsed.data.message } }),
+        prisma.supportTicket.update({ where: { id }, data: { status: 'ANSWERED', assignedToId: ticket.assignedToId ?? user.id } }),
+      ]);
+      await notify(ticket.userId, { title: `Support replied · ${ticket.ticketNumber}`, body: `Your ticket "${ticket.subject}" has a new reply from the RainyCart team.`, type: 'INFO', link: `/dashboard/tickets/${ticket.id}` });
+      await audit({ userId: user.id, action: 'ticket.staff_reply', entity: 'SupportTicket', entityId: id, ip });
+      return ok({ replied: true });
+    }
+    /* ------------------------------ Notifications -------------------------- */
+    if (seg === 'notifications' && id === 'broadcast') {
+      const parsed = z.object({ title: z.string().trim().min(2).max(120), body: z.string().trim().min(2).max(1000), link: z.string().trim().max(300).optional().nullable(), audience: z.enum(['all', 'customers']).optional() }).safeParse(body);
+      if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the notification content.', 422);
+      const users = await prisma.user.findMany({ where: { status: 'ACTIVE', ...(parsed.data.audience === 'customers' ? { role: { key: 'CUSTOMER' } } : {}) }, select: { id: true } });
+      if (users.length === 0) return fail('No active users in this audience.', 409);
+      const result = await prisma.notification.createMany({ data: users.map((target) => ({ userId: target.id, title: parsed.data.title, body: parsed.data.body, type: 'INFO' as const, link: parsed.data.link || null })) });
+      await audit({ userId: user.id, action: 'notifications.broadcast', metadata: { count: result.count, audience: parsed.data.audience ?? 'all' }, ip });
+      return ok({ sent: result.count });
+    }
+    return fail('Unknown admin action.', 404);
+  } catch (error) {
+    if (error instanceof ProvisioningError) return fail(error.message, 409);
+    if (error instanceof PterodactylError) return fail(error.message, error.status && error.status >= 400 && error.status < 600 ? error.status : 502);
+    console.error('[admin:api]', seg, id, action, error);
+    return fail('The admin action failed. Check the server logs for details.', 500);
+  }
+}
+
+export async function PATCH(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  const user = await getCurrentUser();
+  if (!user) return fail('Sign in first.', 401);
+  if (!verifyCsrf(request)) return fail('Cross-site request blocked.', 403);
+  const limited = rateLimit(`admin-api:${user.id}`, 120, 60 * 1000);
+  if (!limited.allowed) return tooMany(limited.retryAfter);
+  const { path } = await context.params;
+  const denied = guard(user, path[0]);
+  if (denied) return denied;
+  const body = await request.json().catch(() => ({}));
+  const ip = getClientIp(request);
+  const [seg, id, action] = path;
+
+  try {
+    if (seg === 'products' && id) {
+      const parsed = productSchema.partial().safeParse(body);
+      if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the product form.', 422);
+      const product = await prisma.product.update({ where: { id }, data: buildProductData(parsed.data) as never });
+      await audit({ userId: user.id, action: 'product.updated', entity: 'Product', entityId: id, ip });
+      return ok(product);
+    }
+    if (seg === 'suppliers' && id) {
+      const parsed = supplierSchema.partial().safeParse(body);
+      if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the supplier form.', 422);
+      const supplier = await prisma.supplier.update({ where: { id }, data: buildSupplierData(parsed.data) });
+      await audit({ userId: user.id, action: 'supplier.updated', entity: 'Supplier', entityId: id, ip });
+      return ok(supplier);
+    }
+    if (seg === 'pterodactyl' && id) {
+      const parsed = panelSchema.partial().safeParse(body);
+      if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the panel form.', 422);
+      const data: Record<string, unknown> = {};
+      if (parsed.data.name !== undefined) data.name = parsed.data.name;
+      if (parsed.data.baseUrl !== undefined) data.baseUrl = parsed.data.baseUrl;
+      if (parsed.data.applicationKey) data.applicationKeyEncrypted = encryptSecret(parsed.data.applicationKey);
+      if (parsed.data.clientKey !== undefined) data.clientKeyEncrypted = parsed.data.clientKey ? encryptSecret(parsed.data.clientKey) : null;
+      if (parsed.data.clientKeyNote !== undefined) data.clientKeyNote = parsed.data.clientKeyNote || null;
+      if (parsed.data.isActive !== undefined) data.isActive = parsed.data.isActive;
+      const panel = await prisma.pterodactylPanel.update({ where: { id }, data: data as never });
+      await audit({ userId: user.id, action: 'pterodactyl.updated', entity: 'PterodactylPanel', entityId: id, ip });
+      return ok({ id: panel.id });
+    }
+    if (seg === 'customers' && id) {
+      const parsed = z.object({ status: z.enum(['ACTIVE', 'SUSPENDED']) }).safeParse(body);
+      if (!parsed.success) return fail('Choose a valid account status.', 422);
+      if (id === user.id) return fail('You cannot change the status of your own account.', 409);
+      const target = await prisma.user.findUnique({ where: { id }, include: { role: true } });
+      if (!target) return fail('Customer not found.', 404);
+      if (target.role.key === 'SUPER_ADMIN') return fail('Super Admin accounts cannot be suspended.', 409);
+      await prisma.$transaction([
+        prisma.user.update({ where: { id }, data: { status: parsed.data.status } }),
+        ...(parsed.data.status === 'SUSPENDED' ? [prisma.session.deleteMany({ where: { userId: id } })] : []),
+      ]);
+      await audit({ userId: user.id, action: `customer.${parsed.data.status.toLowerCase()}`, entity: 'User', entityId: id, ip });
+      return ok({ status: parsed.data.status });
+    }
+    if (seg === 'coupons' && id) {
+      const parsed = z.object({ isActive: z.boolean().optional(), description: z.string().trim().max(200).optional().nullable(), expiresAt: z.string().optional().nullable(), maxUses: z.number().int().min(1).max(1_000_000).optional().nullable() }).safeParse(body);
+      if (!parsed.success) return fail('Check the coupon values.', 422);
+      const coupon = await prisma.coupon.update({ where: { id }, data: { ...(parsed.data.isActive !== undefined ? { isActive: parsed.data.isActive } : {}), ...(parsed.data.description !== undefined ? { description: parsed.data.description || null } : {}), ...(parsed.data.maxUses !== undefined ? { maxUses: parsed.data.maxUses } : {}), ...(parsed.data.expiresAt !== undefined ? { expiresAt: parsed.data.expiresAt ? new Date(parsed.data.expiresAt) : null } : {}) } });
+      await audit({ userId: user.id, action: 'coupon.updated', entity: 'Coupon', entityId: id, ip });
+      return ok(coupon);
+    }
+    if (seg === 'affiliates' && id) {
+      const parsed = z.object({ status: z.enum(['PENDING', 'ACTIVE', 'SUSPENDED']).optional(), commissionPercent: z.number().min(0).max(100).optional() }).safeParse(body);
+      if (!parsed.success) return fail('Check the affiliate values.', 422);
+      const affiliate = await prisma.affiliate.update({ where: { id }, data: { ...(parsed.data.status ? { status: parsed.data.status, ...(parsed.data.status === 'ACTIVE' ? { approvedAt: new Date() } : {}) } : {}), ...(parsed.data.commissionPercent !== undefined ? { commissionPercent: parsed.data.commissionPercent } : {}) } });
+      if (parsed.data.status) await notify(affiliate.userId, { title: `Affiliate application ${parsed.data.status.toLowerCase()}`, body: parsed.data.status === 'ACTIVE' ? `Your affiliate account is active. Share your code ${affiliate.referralCode} to start earning.` : `Your affiliate account status is now ${parsed.data.status.toLowerCase()}.`, type: parsed.data.status === 'ACTIVE' ? 'SUCCESS' : 'WARNING', link: '/dashboard/affiliates' });
+      await audit({ userId: user.id, action: 'affiliate.updated', entity: 'Affiliate', entityId: id, metadata: parsed.data, ip });
+      return ok(affiliate);
+    }
+    if (seg === 'resellers' && id) {
+      const parsed = z.object({ status: z.enum(['PENDING', 'ACTIVE', 'SUSPENDED', 'REJECTED']).optional(), wholesaleDiscountPercent: z.number().min(0).max(90).optional(), customMarginPercent: z.number().min(0).max(500).optional().nullable(), monthlyOrderLimit: z.number().int().min(1).max(1_000_000).optional(), rateLimitPerMinute: z.number().int().min(5).max(10_000).optional() }).safeParse(body);
+      if (!parsed.success) return fail('Check the reseller values.', 422);
+      const reseller = await prisma.reseller.update({ where: { id }, data: { ...(parsed.data.status ? { status: parsed.data.status, ...(parsed.data.status === 'ACTIVE' ? { approvedAt: new Date() } : {}) } : {}), ...(parsed.data.wholesaleDiscountPercent !== undefined ? { wholesaleDiscountPercent: parsed.data.wholesaleDiscountPercent } : {}), ...(parsed.data.customMarginPercent !== undefined ? { customMarginPercent: parsed.data.customMarginPercent } : {}), ...(parsed.data.monthlyOrderLimit !== undefined ? { monthlyOrderLimit: parsed.data.monthlyOrderLimit } : {}), ...(parsed.data.rateLimitPerMinute !== undefined ? { rateLimitPerMinute: parsed.data.rateLimitPerMinute } : {}) } });
+      if (parsed.data.status) await notify(reseller.userId, { title: `Reseller account ${parsed.data.status.toLowerCase()}`, body: parsed.data.status === 'ACTIVE' ? 'Your reseller account is approved. Create API keys and start provisioning in the reseller dashboard.' : `Your reseller account status is now ${parsed.data.status.toLowerCase()}.`, type: parsed.data.status === 'ACTIVE' ? 'SUCCESS' : 'WARNING', link: '/reseller/dashboard' });
+      await audit({ userId: user.id, action: 'reseller.updated', entity: 'Reseller', entityId: id, metadata: parsed.data, ip });
+      return ok(reseller);
+    }
+    if (seg === 'resellers' && id && action === 'wallet') {
+      const parsed = z.object({ amountUsd: z.number().min(-100000).max(100000).refine((value) => value !== 0, 'Amount cannot be zero.'), description: z.string().trim().min(3).max(200) }).safeParse(body);
+      if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the deposit values.', 422);
+      const amount = Math.round(parsed.data.amountUsd * 100) / 100;
+      const reseller = await prisma.reseller.findUnique({ where: { id } });
+      if (!reseller) return fail('Reseller not found.', 404);
+      const result = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Reseller" WHERE id = ${id} FOR UPDATE`;
+        const fresh = await tx.reseller.findUnique({ where: { id } });
+        if (!fresh) throw new Error('NOT_FOUND');
+        const next = Math.round((Number(fresh.walletBalanceUsd) + amount) * 100) / 100;
+        if (next < 0) throw new Error('INSUFFICIENT');
+        await tx.reseller.update({ where: { id }, data: { walletBalanceUsd: next } });
+        const wallet = await tx.wallet.upsert({ where: { userId: fresh.userId }, create: { userId: fresh.userId }, update: {} });
+        await tx.walletTransaction.create({ data: { walletId: wallet.id, userId: fresh.userId, type: 'RESELLER_DEPOSIT', amountUsd: Math.abs(amount), balanceAfterUsd: wallet.balanceUsd, description: `Reseller wallet ${amount > 0 ? 'deposit' : 'debit'}: ${parsed.data.description}`, reference: 'reseller-wallet', createdById: user.id } });
+        return next;
+      }).catch((error) => {
+        if (error instanceof Error && error.message === 'INSUFFICIENT') return null;
+        throw error;
+      });
+      if (result === null) return fail('This debit would make the reseller wallet negative.', 409);
+      await notify(reseller.userId, { title: 'Reseller wallet adjusted', body: `An administrator ${amount > 0 ? 'credited' : 'debited'} $${Math.abs(amount).toFixed(2)}: ${parsed.data.description}`, type: amount > 0 ? 'SUCCESS' : 'WARNING', link: '/reseller/dashboard' });
+      await audit({ userId: user.id, action: 'reseller.wallet_adjusted', entity: 'Reseller', entityId: id, metadata: { amountUsd: amount }, ip });
+      return ok({ walletBalanceUsd: result });
+    }
+    if (seg === 'currency' && id === 'settings') {
+      const parsed = z.object({ marginPercent: z.number().min(0).max(100).optional(), autoSync: z.boolean().optional() }).safeParse(body);
+      if (!parsed.success) return fail('Margin must be between 0 and 100 percent.', 422);
+      await getCurrencySettings();
+      const settings = await prisma.currencySettings.update({ where: { id: 1 }, data: { ...(parsed.data.marginPercent !== undefined ? { marginPercent: parsed.data.marginPercent } : {}), ...(parsed.data.autoSync !== undefined ? { autoSync: parsed.data.autoSync } : {}) } });
+      clearRatesCache();
+      await audit({ userId: user.id, action: 'currency.settings_updated', entity: 'CurrencySettings', metadata: parsed.data, ip });
+      return ok(settings);
+    }
+    if (seg === 'currency' && id === 'rates' && action) {
+      if (!CURRENCY_CODES.includes(action as never)) return fail('Unsupported currency.', 422);
+      const parsed = z.object({ rateFromUsd: z.number().min(0.0001).max(1_000_000).optional(), manualOverride: z.boolean().optional(), marginPercent: z.number().min(0).max(100).nullable().optional() }).safeParse(body);
+      if (!parsed.success) return fail('Enter a valid rate.', 422);
+      if (action === 'USD' && parsed.data.manualOverride) return fail('USD is the base currency and is always 1.', 422);
+      const rate = await prisma.currencyRate.update({ where: { currency: action as never }, data: { ...(parsed.data.rateFromUsd !== undefined ? { rateFromUsd: parsed.data.rateFromUsd } : {}), ...(parsed.data.manualOverride !== undefined ? { manualOverride: parsed.data.manualOverride, source: parsed.data.manualOverride ? 'MANUAL' : 'AUTO' } : {}), ...(parsed.data.marginPercent !== undefined ? { marginPercent: parsed.data.marginPercent } : {}) } });
+      clearRatesCache();
+      await audit({ userId: user.id, action: 'currency.rate_updated', entity: 'CurrencyRate', entityId: action, metadata: parsed.data, ip });
+      return ok(rate);
+    }
+    if (seg === 'tickets' && id) {
+      const parsed = z.object({ status: z.enum(['OPEN', 'PENDING', 'ANSWERED', 'CLOSED']).optional(), priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional(), department: z.string().trim().max(40).optional(), assignedToId: z.string().nullable().optional() }).safeParse(body);
+      if (!parsed.success) return fail('Check the ticket values.', 422);
+      const ticket = await prisma.supportTicket.update({ where: { id }, data: parsed.data });
+      await audit({ userId: user.id, action: 'ticket.updated', entity: 'SupportTicket', entityId: id, metadata: parsed.data, ip });
+      return ok(ticket);
+    }
+    if (seg === 'settings' && path.length === 1) {
+      const parsed = z.object({
+        siteName: z.string().trim().min(2).max(80).optional(),
+        supportEmail: z.string().trim().email().max(120).optional(),
+        taxPercent: z.number().min(0).max(50).optional(),
+        invoiceFooter: z.string().trim().max(500).optional().nullable(),
+        checkoutNotice: z.string().trim().max(500).optional().nullable(),
+        testimonials: z.array(z.object({ name: z.string().trim().min(1).max(80), role: z.string().trim().max(80).optional(), quote: z.string().trim().min(5).max(600), rating: z.number().int().min(1).max(5).optional() })).max(24).optional(),
+      }).safeParse(body);
+      if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the settings form.', 422);
+      for (const [key, value] of Object.entries(parsed.data)) {
+        if (value !== undefined) await setSetting(key, value);
+      }
+      await audit({ userId: user.id, action: 'settings.updated', entity: 'Settings', metadata: { keys: Object.keys(parsed.data) }, ip });
+      return ok({ saved: true });
+    }
+    return fail('Unknown admin update.', 404);
+  } catch (error) {
+    if (error instanceof PterodactylError) return fail(error.message, error.status && error.status >= 400 && error.status < 600 ? error.status : 502);
+    console.error('[admin:api:patch]', seg, id, action, error);
+    return fail('The update failed. Check the values and try again.', 500);
+  }
+}
+
+export async function DELETE(_request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  const user = await getCurrentUser();
+  if (!user) return fail('Sign in first.', 401);
+  if (!verifyCsrf(_request)) return fail('Cross-site request blocked.', 403);
+  const { path } = await context.params;
+  const denied = guard(user, path[0]);
+  if (denied) return denied;
+  const [seg, id] = path;
+  const ip = getClientIp(_request);
+  try {
+    if (seg === 'configurations' && id) {
+      await prisma.productConfiguration.delete({ where: { id } });
+      await audit({ userId: user.id, action: 'product.configuration_deleted', entity: 'ProductConfiguration', entityId: id, ip });
+      return ok({ deleted: true });
+    }
+    if (seg === 'addons' && id) {
+      await prisma.productAddon.delete({ where: { id } });
+      await audit({ userId: user.id, action: 'product.addon_deleted', entity: 'ProductAddon', entityId: id, ip });
+      return ok({ deleted: true });
+    }
+    if (seg === 'pterodactyl' && id) {
+      const mappings = await prisma.pterodactylServerMapping.count({ where: { panelId: id } });
+      if (mappings > 0) return fail('This panel still has provisioned servers mapped to it. Deactivate it instead of deleting it.', 409);
+      await prisma.pterodactylPanel.delete({ where: { id } });
+      await audit({ userId: user.id, action: 'pterodactyl.deleted', entity: 'PterodactylPanel', entityId: id, ip });
+      return ok({ deleted: true });
+    }
+    if (seg === 'products' && id) {
+      const product = await prisma.product.update({ where: { id }, data: { isActive: false, isFeatured: false } });
+      await audit({ userId: user.id, action: 'product.archived', entity: 'Product', entityId: id, ip });
+      return ok({ archived: true, id: product.id });
+    }
+    return fail('Unknown admin delete action. Products are archived instead of hard-deleted so existing order history stays intact.', 404);
+  } catch (error) {
+    console.error('[admin:api:delete]', seg, id, error);
+    return fail('The delete failed. The record may be referenced by existing orders.', 409);
+  }
+}
+
+/* --------------------------------- Schemas -------------------------------- */
+
+const productSchema = z.object({
+  slug: z.string().trim().toLowerCase().regex(/^[a-z0-9-]{2,60}$/, 'Slug must use lowercase letters, numbers and hyphens.'),
+  name: z.string().trim().min(2).max(100),
+  category: z.enum(['RDP', 'LINUX_VPS', 'WINDOWS_VPS', 'DEDICATED', 'GAME_SERVER', 'MINECRAFT', 'CUSTOM']),
+  tagline: z.string().trim().max(200).optional(),
+  description: z.string().trim().max(5000).optional(),
+  basePriceUsd: z.number().min(0).max(1_000_000),
+  setupFeeUsd: z.number().min(0).max(1_000_000).optional(),
+  fulfillment: z.enum(['PTERODACTYL', 'SUPPLIER', 'MANUAL']).optional(),
+  supplierId: z.string().nullable().optional(),
+  supplierProductId: z.string().trim().max(120).nullable().optional(),
+  supplierCostUsd: z.number().min(0).max(1_000_000).nullable().optional(),
+  pterodactylPanelId: z.string().nullable().optional(),
+  pterodactylLocationId: z.number().int().nullable().optional(),
+  pterodactylNestId: z.number().int().nullable().optional(),
+  eggId: z.number().int().nullable().optional(),
+  locations: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
+  operatingSystems: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
+  features: z.array(z.string().trim().min(1).max(160)).max(30).optional(),
+  isActive: z.boolean().optional(),
+  isFeatured: z.boolean().optional(),
+  sortOrder: z.number().int().min(0).max(10000).optional(),
+  stock: z.number().int().min(0).max(1_000_000).nullable().optional(),
+});
+
+function buildProductData(input: z.infer<typeof productSchema> | Partial<z.infer<typeof productSchema>>) {
+  const data: Record<string, unknown> = {};
+  const direct = ['slug', 'name', 'category', 'tagline', 'description', 'basePriceUsd', 'setupFeeUsd', 'fulfillment', 'supplierId', 'supplierProductId', 'supplierCostUsd', 'pterodactylPanelId', 'pterodactylLocationId', 'pterodactylNestId', 'eggId', 'locations', 'operatingSystems', 'features', 'isActive', 'isFeatured', 'sortOrder', 'stock'] as const;
+  for (const key of direct) {
+    if (input[key] !== undefined) data[key] = input[key] === '' ? null : input[key];
+  }
+  return data;
+}
+
+const supplierSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  slug: z.string().trim().toLowerCase().regex(/^[a-z0-9-]{2,60}$/),
+  driver: z.enum(['MANUAL', 'DATALIX', 'CUSTOM']).optional(),
+  baseUrl: z.string().trim().url().max(300).optional().nullable().or(z.literal('')),
+  apiKey: z.string().trim().max(500).optional().nullable(),
+  apiSecret: z.string().trim().max(500).optional().nullable(),
+  notes: z.string().trim().max(1000).optional().nullable(),
+  isActive: z.boolean().optional(),
+  autoProvision: z.boolean().optional(),
+});
+
+function buildSupplierData(input: z.infer<typeof supplierSchema> | Partial<z.infer<typeof supplierSchema>>) {
+  const data: Record<string, unknown> = {};
+  if (input.name !== undefined) data.name = input.name;
+  if (input.slug !== undefined) data.slug = input.slug;
+  if (input.driver !== undefined) data.driver = input.driver;
+  if (input.baseUrl !== undefined) data.baseUrl = input.baseUrl || null;
+  if (input.notes !== undefined) data.notes = input.notes || null;
+  if (input.isActive !== undefined) data.isActive = input.isActive;
+  if (input.autoProvision !== undefined) data.autoProvision = input.autoProvision;
+  if (input.apiKey !== undefined || input.apiSecret !== undefined) {
+    data.credentialsEncrypted = input.apiKey || input.apiSecret ? encryptSecret(JSON.stringify({ apiKey: input.apiKey || '', apiSecret: input.apiSecret || '' })) : null;
+  }
+  return data;
+}
+
+const panelSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  baseUrl: z.string().trim().url('Enter a valid panel URL, for example https://panel.example.com.').max(300).transform((value) => value.replace(/\/+$/, '')),
+  applicationKey: z.string().trim().min(10, 'Application API key is too short.').max(500).optional(),
+  clientKey: z.string().trim().max(500).optional().nullable(),
+  clientKeyNote: z.string().trim().max(300).optional().nullable(),
+  isActive: z.boolean().optional(),
+});
+
+/* ------------------------- Order refund + other helpers ------------------- */
+
+async function refundOrderToWallet(orderId: string, adminId: string, adminEmail: string) {
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
+    const order = await tx.order.findUnique({ where: { id: orderId }, include: { services: { include: { pterodactylMapping: true } } } });
+    if (!order) throw new Error('Order not found.');
+    if (order.status === 'REFUNDED') throw new Error('This order was already refunded.');
+    if (!['PAID', 'PROVISIONING', 'ACTIVE', 'SUSPENDED', 'EXPIRED', 'PROVISIONING_FAILED'].includes(order.status)) throw new Error('Only paid orders can be refunded.');
+    const amountUsd = Number(order.baseTotalUsd);
+    if (amountUsd <= 0) throw new Error('This order has no refundable amount.');
+    await tx.$queryRaw`SELECT id FROM "Wallet" WHERE "userId" = ${order.userId} FOR UPDATE`;
+    const wallet = await tx.wallet.upsert({ where: { userId: order.userId }, create: { userId: order.userId }, update: {} });
+    const updated = await tx.wallet.update({ where: { id: wallet.id }, data: { balanceUsd: { increment: amountUsd } } });
+    await tx.walletTransaction.create({ data: { walletId: wallet.id, userId: order.userId, type: 'REFUND', amountUsd, balanceAfterUsd: updated.balanceUsd, description: `Refund for order ${order.orderNumber} (processed by ${adminEmail})`, reference: order.orderNumber, createdById: adminId } });
+    await tx.order.update({ where: { id: orderId }, data: { status: 'REFUNDED' } });
+    await tx.payment.updateMany({ where: { orderId, status: 'SUCCESS' }, data: { status: 'REFUNDED', failureReason: 'Refunded to wallet by administrator.' } });
+    await tx.invoice.updateMany({ where: { orderId }, data: { status: 'REFUNDED' } });
+    await tx.hostingService.updateMany({ where: { orderId, status: { notIn: ['TERMINATED'] } }, data: { status: 'CANCELLED', cancellationRequestedAt: new Date() } });
+    await tx.backgroundJob.updateMany({ where: { type: 'PROVISION_ORDER', status: { in: ['PENDING', 'FAILED'] } }, data: { status: 'FAILED', error: 'Order refunded.' } });
+    return { orderNumber: order.orderNumber, amountUsd, services: order.services.map((service) => ({ id: service.id, hasMapping: Boolean(service.pterodactylMapping) })) };
+  }).then(async (result) => {
+    // Terminate panel servers outside the DB transaction; failures are logged by the provider helper.
+    for (const service of result.services) {
+      if (service.hasMapping) await terminateHostingService(service.id).catch(() => null);
+    }
+    let userEmail: string | undefined;
+    const order = await prisma.order.findUnique({ where: { id: orderId }, include: { user: { select: { id: true, email: true } } } });
+    userEmail = order?.user.email;
+    if (order) await notify(order.user.id, { title: 'Order refunded to wallet', body: `Order ${result.orderNumber} was refunded. $${result.amountUsd.toFixed(2)} was credited to your wallet.`, type: 'SUCCESS', link: '/dashboard/wallet' });
+    return { ...result, userEmail };
+  });
+}
+
+// Silence unused import in some build modes while keeping CURRENCIES available for future admin labels.
+void CURRENCIES;

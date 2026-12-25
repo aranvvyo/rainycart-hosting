@@ -1,0 +1,131 @@
+import 'server-only';
+import { cookies } from 'next/headers';
+import { cache } from 'react';
+import bcrypt from 'bcryptjs';
+import type { Role, User } from '@prisma/client';
+import { prisma } from './prisma';
+import { randomToken, sha256, timingSafeEqualString } from './crypto';
+import { isSameOrigin } from './http';
+import type { PermissionKey, RoleKey } from './constants';
+
+export const SESSION_COOKIE = 'rc_session';
+const SESSION_DAYS = 30;
+
+export type AuthUser = User & {
+  role: Role & { permissions: { permission: { key: string } }[] };
+};
+
+export type SafeUser = Omit<AuthUser, 'passwordHash' | 'twoFactorSecret'>;
+
+export function toSafeUser(user: AuthUser): SafeUser {
+  const { passwordHash: _passwordHash, twoFactorSecret: _twoFactorSecret, ...safe } = user;
+  return safe;
+}
+
+export async function hashPassword(password: string): Promise<string> {
+  return bcrypt.hash(password, 12);
+}
+
+export async function verifyPassword(password: string, hash: string): Promise<boolean> {
+  return bcrypt.compare(password, hash);
+}
+
+export function validatePassword(password: string): string | null {
+  if (password.length < 10) return 'Password must be at least 10 characters.';
+  if (!/[a-z]/.test(password)) return 'Password must include a lowercase letter.';
+  if (!/[A-Z]/.test(password)) return 'Password must include an uppercase letter.';
+  if (!/\d/.test(password)) return 'Password must include a number.';
+  return null;
+}
+
+/** Reads the session cookie and resolves the active user with role permissions. */
+export async function getCurrentUser(): Promise<AuthUser | null> {
+  const store = await cookies();
+  const token = store.get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+  const session = await prisma.session.findUnique({
+    where: { tokenHash: sha256(token) },
+    include: {
+      user: {
+        include: {
+          role: { include: { permissions: { include: { permission: true } } } },
+        },
+      },
+    },
+  });
+  if (!session || session.expiresAt <= new Date()) return null;
+  if (session.user.status !== 'ACTIVE') return null;
+  return session.user;
+}
+
+/** Memoised version for Server Components. */
+export const getViewer = cache(async (): Promise<AuthUser | null> => getCurrentUser());
+
+export async function createSession(
+  userId: string,
+  meta: { ip?: string | null; userAgent?: string | null } = {}
+): Promise<{ token: string; expiresAt: Date }> {
+  const token = randomToken(32);
+  const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400000);
+  await prisma.session.create({
+    data: {
+      tokenHash: sha256(token),
+      csrfToken: randomToken(16),
+      userId,
+      expiresAt,
+      ip: meta.ip ?? null,
+      userAgent: meta.userAgent?.slice(0, 300) ?? null,
+    },
+  });
+  const store = await cookies();
+  store.set(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    expires: expiresAt,
+  });
+  return { token, expiresAt };
+}
+
+export async function destroyCurrentSession(): Promise<void> {
+  const store = await cookies();
+  const token = store.get(SESSION_COOKIE)?.value;
+  if (token) {
+    await prisma.session.deleteMany({ where: { tokenHash: sha256(token) } });
+  }
+  store.delete(SESSION_COOKIE);
+}
+
+export function roleKey(user: Pick<AuthUser, 'role'>): RoleKey {
+  return user.role.key as RoleKey;
+}
+
+export function isStaff(user: AuthUser | null): boolean {
+  return Boolean(user && user.role.isStaff);
+}
+
+export function permissionKeys(user: AuthUser): string[] {
+  if (user.role.key === 'SUPER_ADMIN') return ['*'];
+  return user.role.permissions.map((p) => p.permission.key);
+}
+
+export function can(user: AuthUser | null, permission: PermissionKey | string): boolean {
+  if (!user) return false;
+  const keys = permissionKeys(user);
+  return keys.includes('*') || keys.includes(permission);
+}
+
+export function canAccessAdmin(user: AuthUser | null): boolean {
+  return Boolean(user && user.role.isStaff && can(user, 'admin.access'));
+}
+
+/** Returns true when a cookie-authenticated mutation came from our own origin. */
+export function verifyCsrf(request: Request): boolean {
+  return isSameOrigin(request);
+}
+
+/** Constant-time compare used for API keys and webhook signatures. */
+export function safeEqual(a: string, b: string): boolean {
+  return timingSafeEqualString(a, b);
+}

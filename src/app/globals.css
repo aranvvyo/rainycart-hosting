@@ -1,0 +1,223 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  --bg: 243 246 243;
+  --surface: 255 255 255;
+  --card: 255 255 255;
+  --elevated: 248 250 248;
+  --ink: 11 21 15;
+  --muted: 88 103 93;
+  --line: 216 226 218;
+  --brand: 29 143 62;
+  --brand-strong: 20 118 49;
+  --neon: 100 232 61;
+  --brand-soft: 226 246 226;
+  --brand-ink: 255 255 255;
+  --danger: 207 47 47;
+  --warning: 176 83 9;
+  --info: 37 99 235;
+}
+
+.dark {
+  color-scheme: dark;
+  --bg: 8 11 13;
+  --surface: 16 21 19;
+  --card: 21 28 24;
+  --elevated: 27 36 31;
+  --ink: 245 247 244;
+  --muted: 146 155 148;
+  --line: 36 48 41;
+  --brand: 100 232 61;
+  --brand-strong: 126 244 86;
+  --neon: 166 255 77;
+  --brand-soft: 20 43 25;
+  --brand-ink: 6 19 9;
+  --danger: 248 113 113;
+  --warning: 251 191 36;
+  --info: 96 165 250;
+}
+
+* {
+  border-color: rgb(var(--line));
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background-color: rgb(var(--bg));
+  color: rgb(var(--ink));
+  font-feature-settings: 'ss01', 'cv11';
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  transition: background-color 0.35s ease, color 0.35s ease;
+  overflow-x: hidden;
+}
+
+::selection {
+  background: rgb(var(--brand) / 0.3);
+  color: rgb(var(--ink));
+}
+
+:focus-visible {
+  outline: 2px solid rgb(var(--brand));
+  outline-offset: 2px;
+}
+
+@layer components {
+  .container-x {
+    @apply mx-auto w-full max-w-[1240px] px-5 sm:px-7 lg:px-10;
+  }
+  .card-base {
+    @apply rounded-2xl border border-line bg-card shadow-soft;
+  }
+  .eyebrow {
+    @apply inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.18em] text-muted;
+  }
+  .eyebrow-dot {
+    @apply inline-block h-1.5 w-1.5 rounded-full bg-brand;
+  }
+  .field-label {
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted;
+  }
+  .input-base {
+    @apply w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/60 transition focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .table-wrap {
+    @apply overflow-x-auto rounded-2xl border border-line bg-card shadow-soft;
+  }
+  .table-base {
+    @apply w-full min-w-[720px] text-left text-sm;
+  }
+  .table-base thead th {
+    @apply border-b border-line bg-elevated/60 px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-muted;
+  }
+  .table-base tbody td {
+    @apply border-b border-line/70 px-4 py-3.5 align-middle;
+  }
+  .table-base tbody tr:last-child td {
+    @apply border-b-0;
+  }
+  .table-base tbody tr {
+    @apply transition-colors hover:bg-elevated/50;
+  }
+  .prose-rc p {
+    @apply mb-3 text-sm leading-relaxed text-muted last:mb-0;
+  }
+  .code-block {
+    @apply overflow-x-auto rounded-xl border border-line bg-[#0B100D] p-4 font-mono text-xs leading-relaxed text-[#D6E0D8];
+  }
+  .link-quiet {
+    @apply text-muted transition-colors hover:text-ink;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .grid-pattern {
+    background-image:
+      linear-gradient(to right, rgb(var(--line) / 0.45) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(var(--line) / 0.45) 1px, transparent 1px);
+    background-size: 56px 56px;
+  }
+  .radial-fade {
+    mask-image: radial-gradient(ellipse 70% 65% at 50% 35%, black 35%, transparent 80%);
+    -webkit-mask-image: radial-gradient(ellipse 70% 65% at 50% 35%, black 35%, transparent 80%);
+  }
+  .text-gradient-brand {
+    background: linear-gradient(100deg, rgb(var(--neon)) 10%, rgb(var(--brand)) 90%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+/* Light-mode fixes for elements that are intentionally dark (terminal, illustrations) */
+:root:not(.dark) .always-dark {
+  color-scheme: dark;
+}
+
+/* Checkout success burst */
+@keyframes success-dot {
+  0% {
+    opacity: 1;
+    transform: rotate(calc(var(--i) * 30deg)) translateY(0) scale(0.5);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(calc(var(--i) * 30deg)) translateY(-86px) scale(1);
+  }
+}
+.success-dot {
+  animation: success-dot 950ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(var(--i) * 32ms);
+  transform-origin: center;
+}
+
+/* Reduced motion: cut all non-essential motion */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* Theme switch smoothing (progressive enhancement with View Transitions) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+[data-anim-hidden] {
+  opacity: 0;
+}
+
+/* Custom scrollbar */
+@media (min-width: 1024px) {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: rgb(var(--bg));
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgb(var(--line));
+    border-radius: 999px;
+    border: 2px solid rgb(var(--bg));
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgb(var(--muted) / 0.6);
+  }
+}
+
+details > summary {
+  list-style: none;
+}
+details > summary::-webkit-details-marker {
+  display: none;
+}

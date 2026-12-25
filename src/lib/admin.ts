@@ -1,0 +1,49 @@
+import 'server-only';
+import { redirect } from 'next/navigation';
+import { can, canAccessAdmin, getViewer } from './auth';
+import type { PermissionKey } from './constants';
+
+export const ADMIN_SECTION_PERMISSIONS: Record<string, PermissionKey | null> = {
+  customers: 'customers.manage',
+  orders: 'orders.manage',
+  products: 'products.manage',
+  'vps-rdp': 'products.manage',
+  'game-servers': 'products.manage',
+  suppliers: 'suppliers.manage',
+  pterodactyl: 'suppliers.manage',
+  gateways: 'payments.manage',
+  crypto: 'payments.manage',
+  currency: 'settings.manage',
+  transactions: 'payments.manage',
+  invoices: 'invoices.manage',
+  coupons: 'coupons.manage',
+  affiliates: 'affiliates.manage',
+  resellers: 'resellers.manage',
+  wallets: 'wallets.manage',
+  tickets: 'tickets.manage',
+  notifications: 'customers.manage',
+  'api-logs': 'logs.view',
+  webhooks: 'logs.view',
+  activity: 'logs.view',
+  reports: 'reports.view',
+  settings: 'settings.manage',
+};
+
+/** Guards an admin page. Redirects guests to login and non-staff users to their dashboard. */
+export async function requireAdminPage() {
+  const viewer = await getViewer();
+  if (!viewer) redirect('/login?next=/admin');
+  if (!canAccessAdmin(viewer)) redirect('/dashboard');
+  return viewer;
+}
+
+export function canViewSection(viewer: Awaited<ReturnType<typeof getViewer>>, section: string): boolean {
+  const perm = ADMIN_SECTION_PERMISSIONS[section];
+  if (perm === null) return true;
+  if (!perm) return false;
+  return can(viewer, perm);
+}
+
+export function adminPermissions(viewer: NonNullable<Awaited<ReturnType<typeof getViewer>>>): string[] {
+  return viewer.role.key === 'SUPER_ADMIN' ? ['*'] : viewer.role.permissions.map((p) => p.permission.key);
+}

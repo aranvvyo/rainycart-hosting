@@ -1,0 +1,91 @@
+import 'server-only';
+import { prisma } from './prisma';
+import { resolveProductForPricing, type CatalogProduct } from './pricing';
+
+const productInclude = {
+  configurations: { orderBy: { sortOrder: 'asc' as const } },
+  addons: { where: { isActive: true }, orderBy: { sortOrder: 'asc' as const } },
+};
+
+type ProductRow = Awaited<ReturnType<typeof prisma.product.findFirst<{ include: typeof productInclude }>>>;
+
+export function toCatalogProduct(product: NonNullable<ProductRow>): CatalogProduct {
+  const pricing = resolveProductForPricing(product);
+  const features = Array.isArray(product.features) ? (product.features as string[]) : [];
+  const locations = Array.isArray(product.locations) ? (product.locations as string[]) : [];
+  const operatingSystems = Array.isArray(product.operatingSystems) ? (product.operatingSystems as string[]) : [];
+  const specs = (product.specs ?? {}) as Record<string, string>;
+  return {
+    ...pricing,
+    description: product.description,
+    tagline: product.tagline,
+    features,
+    locations,
+    operatingSystems,
+    specs,
+    fulfillment: product.fulfillment,
+    pterodactylReady:
+      product.fulfillment !== 'PTERODACTYL' ||
+      Boolean(product.pterodactylPanelId && product.eggId && product.pterodactylLocationId !== null),
+    isFeatured: product.isFeatured,
+    sortOrder: product.sortOrder,
+  };
+}
+
+export async function getCatalogProducts(options: { activeOnly?: boolean } = {}): Promise<CatalogProduct[]> {
+  const products = await prisma.product.findMany({
+    where: options.activeOnly === false ? {} : { isActive: true },
+    include: productInclude,
+    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+  });
+  return products.map(toCatalogProduct);
+}
+
+export async function getCatalogProductBySlug(slug: string): Promise<CatalogProduct | null> {
+  const product = await prisma.product.findFirst({ where: { slug, isActive: true }, include: productInclude });
+  return product ? toCatalogProduct(product) : null;
+}
+
+export async function getStorefrontSummary() {
+  const products = await getCatalogProducts();
+  const uniqueLocations = new Set<string>();
+  let planVariants = 0;
+  let gameTypes = 0;
+  for (const product of products) {
+    product.locations.forEach((location) => uniqueLocations.add(location));
+    planVariants += product.configurations.length;
+    if (product.category === 'MINECRAFT' || product.category === 'GAME_SERVER') {
+      gameTypes += product.operatingSystems.length;
+    }
+  }
+  return {
+    productCount: products.length,
+    locationCount: uniqueLocations.size,
+    locations: Array.from(uniqueLocations),
+    planVariants,
+    gameTypes,
+    currencyCount: 5,
+    featured: products.filter((product) => product.isFeatured).slice(0, 3),
+  };
+}
+
+export interface Testimonial {
+  quote: string;
+  name: string;
+  role: string;
+}
+
+/** Real testimonials only: managed from Admin → Settings. No fabricated quotes are rendered. */
+export async function getTestimonials(): Promise<Testimonial[]> {
+  const row = await prisma.settings.findUnique({ where: { key: 'testimonials' } });
+  const value = row?.value;
+  if (!Array.isArray(value)) return [];
+  const list = value as unknown[];
+  return list
+    .filter((item): item is Testimonial => {
+      if (!item || typeof item !== 'object') return false;
+      const candidate = item as Record<string, unknown>;
+      return typeof candidate.quote === 'string' && typeof candidate.name === 'string' && typeof candidate.role === 'string';
+    })
+    .slice(0, 6);
+}
