@@ -20,6 +20,7 @@ import { setFamGatewayConfig, setNowPaymentsConfig, setSetting, getFamGatewayCon
 import { adminAdjustWallet, processWithdrawal, postWalletMovement, usdToMinor, WalletError } from '@/lib/wallet';
 import { reconcileFamPayments, retryFailedWebhooks } from '@/lib/payments/service';
 import { retryJob, runJobs } from '@/lib/jobs';
+import { DIAGNOSTIC_TARGETS, runDiagnostics } from '@/lib/diagnostics';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,6 +35,7 @@ const PERMISSION_FOR: Record<string, PermissionKey> = {
   transactions: 'payments.manage', payments: 'payments.manage', invoices: 'invoices.manage',
   jobs: 'logs.view', webhooks: 'logs.view', 'audit-logs': 'logs.view', 'api-logs': 'logs.view', logs: 'logs.view',
   reports: 'reports.view', withdrawals: 'wallets.manage', 'reseller-keys': 'resellers.manage', cron: 'logs.view',
+  diagnostics: 'settings.manage',
 };
 
 function guard(user: AuthUser, segment: string) {
@@ -413,6 +415,37 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
       await prisma.resellerApiKey.update({ where: { id }, data: { isActive: false, revokedAt: new Date() } });
       await audit({ userId: user.id, action: 'reseller.api_key_revoked_by_admin', entity: 'ResellerApiKey', entityId: id, ip });
       return ok({ revoked: true });
+    }
+    /* ------------------------------ Diagnostics ---------------------------- */
+    if (seg === 'diagnostics' && id === 'run' && path.length === 2) {
+      const diagLimit = rateLimit(`admin-diagnostics:${user.id}`, 10, 60 * 1000);
+      if (!diagLimit.allowed) return tooMany(diagLimit.retryAfter);
+      const parsed = z
+        .object({ targets: z.array(z.enum(DIAGNOSTIC_TARGETS)).min(1).optional() })
+        .safeParse(body ?? {});
+      if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Choose valid diagnostic targets.', 422);
+      const report = await runDiagnostics({ targets: parsed.data.targets });
+      await audit({
+        userId: user.id,
+        action: 'diagnostics.run',
+        entity: 'Diagnostics',
+        metadata: {
+          readOnly: true,
+          results: report.results.map((result) => ({
+            target: result.target,
+            ok: result.ok,
+            configured: result.configured,
+            checks: result.checks.map((entry) => ({
+              name: entry.name,
+              status: entry.status,
+              httpStatus: entry.httpStatus,
+              message: entry.message.slice(0, 300),
+            })),
+          })),
+        },
+        ip,
+      });
+      return ok(report);
     }
     if (seg === 'cron' && id && action === 'run') {
       const { ensurePeriodicJobs } = await import('@/lib/jobs');

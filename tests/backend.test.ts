@@ -438,6 +438,113 @@ test('reseller: wholesale order debits ledger once, profit tracked, API key scop
   globalThis.fetch = originalFetch;
 });
 
+test('diagnostics: read-only probes report exact provider errors and never expose secrets', async () => {
+  await setup();
+  const diagnostics = await import('../src/lib/diagnostics');
+  const { encryptSecret } = await import('../src/lib/crypto');
+  const secrets = {
+    fam: 'diag-fam-secret-1234',
+    now: 'diag-now-secret-5678',
+    ipn: 'diag-ipn-secret-9012',
+    resend: 'diag-resend-secret-3333',
+    app: 'diag-app-secret-aaaa',
+    client: 'diag-client-secret-bbbb',
+  };
+  const previousResendKey = process.env.RESEND_API_KEY;
+  const previousEmailFrom = process.env.EMAIL_FROM;
+  process.env.RESEND_API_KEY = secrets.resend;
+  process.env.EMAIL_FROM = 'RainyCart <noreply@rainy.test>';
+
+  await settings.setFamGatewayConfig({ enabled: true, apiKey: secrets.fam });
+  await settings.setNowPaymentsConfig({ enabled: true, apiKey: secrets.now, ipnSecret: secrets.ipn });
+  const panel = await prisma.pterodactylPanel.create({
+    data: {
+      name: `Diagnostic panel ${RUN}`,
+      baseUrl: `https://diag-panel-${RUN}.test`,
+      applicationKeyEncrypted: encryptSecret(secrets.app),
+      clientKeyEncrypted: encryptSecret(secrets.client),
+    },
+  });
+  panelIds.push(panel.id);
+
+  const calls: { url: string; method: string }[] = [];
+  await mockFetch((url, init) => {
+    calls.push({ url, method: init?.method ?? 'GET' });
+    if (url.startsWith('https://famgateway.in/api/verify-order.php')) {
+      return new Response(JSON.stringify({ message: 'Invalid API key' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.startsWith('https://api.nowpayments.io/v1/currencies')) {
+      return new Response(JSON.stringify({ message: 'Invalid api key' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.startsWith('https://api.resend.com/domains')) {
+      return new Response(JSON.stringify({ statusCode: 401, message: 'API key is invalid' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.endsWith('/api/application/servers?per_page=1')) {
+      return new Response(JSON.stringify({ errors: [{ detail: 'Unauthenticated.' }] }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.endsWith('/api/client/account')) {
+      return new Response(JSON.stringify({ object: 'user', attributes: { id: 1 } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    throw new Error(`Unexpected diagnostic call: ${url}`);
+  });
+
+  const report = await diagnostics.runDiagnostics();
+  assert.equal(report.readOnly, true);
+  assert.equal(report.results.length, 4);
+  assert.ok(calls.length > 0);
+  assert.ok(calls.every((call) => call.method === 'GET'), 'diagnostics must only use GET requests');
+  assert.ok(calls.every((call) => /\/currencies$|\/verify-order\.php|\/domains$|\/servers\?per_page=1$|\/api\/client\/account$/.test(new URL(call.url).pathname + new URL(call.url).search)));
+
+  const byTarget = Object.fromEntries(report.results.map((result) => [result.target, result]));
+  const famCheck = byTarget.famgateway.checks[0];
+  assert.equal(famCheck.status, 'failed');
+  assert.equal(famCheck.httpStatus, 401);
+  assert.match(famCheck.message, /HTTP 401/);
+  assert.match(famCheck.message, /Invalid API key/);
+
+  const nowKeyCheck = byTarget.nowpayments.checks.find((entry) => entry.name === 'api_key');
+  assert.equal(nowKeyCheck?.status, 'failed');
+  assert.equal(nowKeyCheck?.httpStatus, 403);
+  assert.match(nowKeyCheck?.message ?? '', /HTTP 403/);
+  assert.match(nowKeyCheck?.message ?? '', /Invalid api key/);
+  const nowIpnCheck = byTarget.nowpayments.checks.find((entry) => entry.name === 'ipn_secret');
+  assert.equal(nowIpnCheck?.status, 'warning');
+
+  const emailCheck = byTarget.email.checks[0];
+  assert.equal(emailCheck.status, 'failed');
+  assert.equal(emailCheck.httpStatus, 401);
+  assert.match(emailCheck.message, /HTTP 401/);
+  assert.match(emailCheck.message, /API key is invalid/);
+
+  const appCheck = byTarget.pterodactyl.checks.find((entry) => entry.name.includes('application_key'));
+  assert.equal(appCheck?.status, 'failed');
+  assert.equal(appCheck?.httpStatus, 401);
+  assert.match(appCheck?.message ?? '', /HTTP 401/);
+  assert.match(appCheck?.message ?? '', /Unauthenticated\./);
+  const clientCheck = byTarget.pterodactyl.checks.find((entry) => entry.name.includes('client_key'));
+  assert.equal(clientCheck?.status, 'ok');
+  assert.equal(byTarget.pterodactyl.ok, false);
+
+  const serialized = JSON.stringify(report);
+  for (const secret of Object.values(secrets)) assert.equal(serialized.includes(secret), false, `diagnostics leaked secret ${secret}`);
+  const untouched = await prisma.pterodactylPanel.findUniqueOrThrow({ where: { id: panel.id } });
+  assert.equal(untouched.lastTestedAt, null, 'diagnostics must not change panel state');
+
+  // Missing credentials are reported without making network calls.
+  globalThis.fetch = originalFetch;
+  await settings.setFamGatewayConfig({ enabled: false, apiKey: null });
+  await settings.setNowPaymentsConfig({ enabled: false, apiKey: null, ipnSecret: null });
+  const missing = await diagnostics.runDiagnostics({ targets: ['famgateway', 'nowpayments'] });
+  for (const result of missing.results) {
+    assert.equal(result.configured, false);
+    assert.equal(result.checks.every((entry) => entry.status === 'not_configured'), true);
+  }
+  if (previousResendKey === undefined) delete process.env.RESEND_API_KEY;
+  else process.env.RESEND_API_KEY = previousResendKey;
+  if (previousEmailFrom === undefined) delete process.env.EMAIL_FROM;
+  else process.env.EMAIL_FROM = previousEmailFrom;
+});
+
 test('jobs: idempotent enqueue, retry backoff and dead-letter handling', async () => {
   await setup();
   const jobs = await import('../src/lib/jobs');

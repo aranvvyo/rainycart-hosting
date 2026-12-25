@@ -187,7 +187,21 @@ Cookie session + staff permission (`admin.access` plus the section permission) +
 - Webhooks: `POST /api/admin/webhooks/{id}/retry` (FamGateway re-verification).
 - Jobs: `POST /api/admin/jobs/{id}/retry`, `POST /api/admin/cron/run` (schedule periodic jobs and process queue).
 - Reseller keys: `POST /api/admin/reseller-keys/{id}/revoke`.
+- Diagnostics: `POST /api/admin/diagnostics/run` — see below.
 - Coupons, affiliates, resellers, customers, tickets, gateways, currency, settings (`PATCH /api/admin/settings`).
+
+### Credential diagnostics
+
+`POST /api/admin/diagnostics/run` tests FamGateway, NOWPayments, all Pterodactyl panels and email credentials without creating or changing business records. It requires `settings.manage`, CSRF protection and a limit of 10 runs per minute per admin. Optional body: `{ "targets": ["famgateway", "nowpayments", "pterodactyl", "email"] }` (default: all).
+
+Every probe is a read-only `GET`:
+
+- FamGateway: `GET /api/verify-order.php` with a fake diagnostic order id; checks that the API key is accepted.
+- NOWPayments: `GET /v1/currencies` with the API key; checks that the key is accepted. The IPN secret cannot be verified without a provider-sent IPN, so it is reported as saved but unverified.
+- Pterodactyl: `GET /api/application/servers?per_page=1` and, when saved, `GET /api/client/account`. Panel state is not changed.
+- Email: `GET https://api.resend.com/domains` to validate `RESEND_API_KEY` and check that the `EMAIL_FROM` domain is verified. No test email is sent.
+
+Response: `{ ranAt, readOnly: true, note, results: [{ target, enabled, configured, ok, checks: [{ name, status, message, httpStatus, durationMs }] }] }`. `status` is `ok`, `warning`, `failed` or `not_configured`. Failed checks include the exact HTTP status and provider error message. API keys and secrets are never returned and are redacted from messages. Each run writes an audit log entry with the check summaries.
 
 Wallet-related settings in `PATCH /api/admin/settings`: `walletTransfersEnabled`, `walletWithdrawalsEnabled`, `minWithdrawalUsd`, `autoRenewEnabled`, `graceDays`.
 
