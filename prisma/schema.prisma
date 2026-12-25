@@ -35,6 +35,8 @@ enum ProductCategory {
 }
 
 enum BillingCycle {
+  HOURLY
+  DAILY
   MONTHLY
   QUARTERLY
   SEMIANNUAL
@@ -164,6 +166,35 @@ enum WalletTxType {
   ADJUSTMENT
   COMMISSION
   RESELLER_DEPOSIT
+  TRANSFER_IN
+  TRANSFER_OUT
+  WITHDRAWAL
+  DEPOSIT
+  WITHDRAWAL_REFUND
+}
+
+enum WithdrawalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  PAID
+}
+
+enum LedgerAccountType {
+  CUSTOMER_WALLET
+  RESELLER_WALLET
+  GATEWAY_CLEARING
+  ORDER_REVENUE
+  REFUND_EXPENSE
+  ADJUSTMENT
+  WITHDRAWAL_CLEARING
+  TRANSFER_CLEARING
+  AFFILIATE_EXPENSE
+}
+
+enum LedgerDirection {
+  DEBIT
+  CREDIT
 }
 
 model Role {
@@ -231,6 +262,7 @@ model User {
   renewals               Renewal[]
   createdCoupons         Coupon[]            @relation("CouponCreator")
   createdJobs            BackgroundJob[]     @relation("JobCreator")
+  withdrawals            WalletWithdrawal[]
 
   @@index([roleId])
   @@index([status])
@@ -302,6 +334,7 @@ model Product {
   basePriceUsd    Decimal          @db.Decimal(12, 2)
   setupFeeUsd     Decimal          @default(0) @db.Decimal(12, 2)
   billingDiscounts Json            @default("{}")
+  supportedCycles String[]         @default(["MONTHLY", "QUARTERLY", "SEMIANNUAL", "ANNUAL"])
   locations       Json             @default("[]")
   operatingSystems Json            @default("[]")
   specs           Json             @default("{}")
@@ -497,6 +530,8 @@ model Order {
   notes                 String?
   ipAddress             String?
   idempotencyKey        String?      @unique
+  resellerRetailUsd     Decimal?     @db.Decimal(14, 2)
+  resellerProfitUsd     Decimal?     @db.Decimal(14, 2)
   paidAt                DateTime?
   provisioningStartedAt DateTime?
   provisioningLockAt    DateTime?
@@ -651,6 +686,7 @@ model CryptoTransaction {
   provider           String
   providerPaymentId  String?
   payCurrency        String?
+  payAddress         String?
   payAmount          Decimal?      @db.Decimal(28, 12)
   actuallyPaid       Decimal?      @db.Decimal(28, 12)
   priceAmount        Decimal?      @db.Decimal(14, 2)
@@ -683,36 +719,101 @@ model Webhook {
 }
 
 model Wallet {
-  id         String   @id @default(cuid())
-  userId     String   @unique
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  balanceUsd Decimal  @default(0) @db.Decimal(14, 2)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-  transactions WalletTransaction[]
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Canonical balance in USD minor units (cents). Never use floating point arithmetic on this value.
+  balanceMinor  BigInt   @default(0)
+  /// Display mirror of balanceMinor in USD. Kept in sync inside every ledger transaction.
+  balanceUsd    Decimal  @default(0) @db.Decimal(14, 2)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  transactions  WalletTransaction[]
+  ledgerEntries LedgerEntry[]
 }
 
 model WalletTransaction {
-  id              String       @id @default(cuid())
-  walletId        String
-  wallet          Wallet       @relation(fields: [walletId], references: [id], onDelete: Cascade)
-  userId          String
-  user            User         @relation("WalletTxUser", fields: [userId], references: [id], onDelete: Cascade)
-  type            WalletTxType
-  amountUsd       Decimal      @db.Decimal(14, 2)
-  balanceAfterUsd Decimal      @db.Decimal(14, 2)
-  description     String
-  reference       String?
-  createdById     String?
-  createdBy       User?        @relation("WalletTxActor", fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt       DateTime     @default(now())
+  id               String       @id @default(cuid())
+  walletId         String
+  wallet           Wallet       @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  userId           String
+  user             User         @relation("WalletTxUser", fields: [userId], references: [id], onDelete: Cascade)
+  type             WalletTxType
+  amountUsd        Decimal      @db.Decimal(14, 2)
+  amountMinor      BigInt       @default(0)
+  balanceAfterUsd  Decimal      @db.Decimal(14, 2)
+  balanceAfterMinor BigInt      @default(0)
+  description      String
+  reference        String?
+  /// Unique idempotency reference for ledger-backed movements. Prevents duplicate credits/debits.
+  txRef            String?      @unique
+  ledgerTransactionId String?
+  ledgerTransaction LedgerTransaction? @relation(fields: [ledgerTransactionId], references: [id], onDelete: SetNull)
+  createdById      String?
+  createdBy        User?        @relation("WalletTxActor", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt        DateTime     @default(now())
 
   @@index([walletId, createdAt])
   @@index([userId, createdAt])
+  @@index([txRef])
+}
+
+/// Double-entry journal. Every transaction has two or more entries whose DEBIT total equals its CREDIT total.
+model LedgerTransaction {
+  id          String        @id @default(cuid())
+  reference   String        @unique
+  type        String
+  description String
+  currency    String        @default("USD")
+  metadata    Json?
+  createdAt   DateTime      @default(now())
+  entries     LedgerEntry[]
+  walletTransactions WalletTransaction[]
+}
+
+model LedgerEntry {
+  id            String            @id @default(cuid())
+  transactionId String
+  transaction   LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  account       LedgerAccountType
+  direction     LedgerDirection
+  /// Amount in minor units of the ledger currency (USD cents for wallet movements).
+  amountMinor   BigInt
+  currency      String            @default("USD")
+  walletId      String?
+  wallet        Wallet?           @relation(fields: [walletId], references: [id], onDelete: SetNull)
+  userId        String?
+  resellerId    String?
+  createdAt     DateTime          @default(now())
+
+  @@index([transactionId])
+  @@index([account, createdAt])
+  @@index([walletId, createdAt])
+}
+
+model WalletWithdrawal {
+  id             String           @id @default(cuid())
+  userId         String
+  user           User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  amountMinor    BigInt
+  amountUsd      Decimal          @db.Decimal(14, 2)
+  payoutMethod   String
+  payoutDetailsEncrypted String
+  status         WithdrawalStatus @default(PENDING)
+  adminNote      String?
+  processedById  String?
+  processedAt    DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
 }
 
 model Renewal {
   id         String        @id @default(cuid())
+  idempotencyKey String?   @unique
+  gateway    String?
   serviceId  String
   service    HostingService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
   userId     String
@@ -750,8 +851,28 @@ model Reseller {
   apiKeys              ResellerApiKey[]
   orders               Order[]
   services             HostingService[]
+  transactions         ResellerTransaction[]
 
   @@index([status])
+}
+
+model ResellerTransaction {
+  id                String   @id @default(cuid())
+  resellerId        String
+  reseller          Reseller @relation(fields: [resellerId], references: [id], onDelete: Cascade)
+  type              String
+  amountMinor       BigInt
+  amountUsd         Decimal  @db.Decimal(14, 2)
+  balanceAfterMinor BigInt
+  balanceAfterUsd   Decimal  @db.Decimal(14, 2)
+  description       String
+  reference         String?
+  txRef             String?  @unique
+  orderId           String?
+  createdById       String?
+  createdAt         DateTime @default(now())
+
+  @@index([resellerId, createdAt])
 }
 
 model ResellerApiKey {
@@ -766,6 +887,7 @@ model ResellerApiKey {
   lastUsedAt  DateTime?
   createdAt   DateTime @default(now())
   revokedAt   DateTime?
+  scopes      String[] @default(["read", "orders", "services"])
   usage       ResellerApiUsage[]
 
   @@index([resellerId])
@@ -869,6 +991,8 @@ model Commission {
 model ApiLog {
   id         String   @id @default(cuid())
   source     String
+  apiKeyId   String?
+  resellerId String?
   method     String
   path       String
   statusCode Int?
@@ -879,6 +1003,7 @@ model ApiLog {
   createdAt  DateTime @default(now())
 
   @@index([source, createdAt])
+  @@index([resellerId, createdAt])
 }
 
 model AuditLog {
@@ -899,6 +1024,7 @@ model AuditLog {
 
 model BackgroundJob {
   id          String    @id @default(cuid())
+  idempotencyKey String? @unique
   type        String
   payload     Json
   status      JobStatus @default(PENDING)
@@ -906,6 +1032,7 @@ model BackgroundJob {
   maxAttempts Int       @default(3)
   availableAt DateTime  @default(now())
   lockedAt    DateTime?
+  deadLetterAt DateTime?
   error       String?
   result      Json?
   createdById String?

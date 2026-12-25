@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { fail, ok } from '@/lib/http';
-import { runJobs } from '@/lib/jobs';
+import { ensurePeriodicJobs, runJobs } from '@/lib/jobs';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,8 +14,9 @@ export async function GET(request: NextRequest) {
   if (!process.env.CRON_SECRET) return fail('CRON_SECRET is not configured on the server.', 503);
   if (!authorized(request)) return fail('Unauthorized cron request.', 401);
   try {
+    const periodic = await ensurePeriodicJobs();
     const result = await runJobs({ limit: 10 });
-    return ok(result);
+    return ok({ periodic, ...result });
   } catch (error) {
     console.error('[cron:worker]', error);
     return fail('Worker run failed.', 500);

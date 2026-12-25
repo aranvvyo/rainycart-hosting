@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
   const started = Date.now();
   const auth = await authenticateResellerRequest(request);
   if ('response' in auth) return auth.response;
-  const { reseller } = auth.context;
+  const { reseller, apiKey } = auth.context;
   const discount = Number(reseller.wholesaleDiscountPercent);
   const factor = 1 - discount / 100;
   const products = await prisma.product.findMany({
@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
       };
     }),
   };
-  await logResellerRequest(request, 200, true, reseller.id, null, started);
+  await logResellerRequest(request, 200, true, reseller.id, null, started, { apiKeyId: apiKey.id, resellerId: reseller.id });
   return ok(data);
 }
 

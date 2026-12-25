@@ -9,14 +9,15 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   const started = Date.now();
   const auth = await authenticateResellerRequest(request);
   if ('response' in auth) return auth.response;
-  const { reseller } = auth.context;
+  const { reseller, apiKey } = auth.context;
+  const meta = { apiKeyId: apiKey.id, resellerId: reseller.id };
   const { id } = await context.params;
   const order = await prisma.order.findFirst({ where: { id, resellerId: reseller.id }, include: { items: true, services: true, payments: { select: { status: true, gateway: true, amount: true, currency: true, createdAt: true, verifiedAt: true } } } });
   if (!order) {
-    await logResellerRequest(request, 404, false, reseller.id, 'Order not found.', started);
+    await logResellerRequest(request, 404, false, reseller.id, 'Order not found.', started, meta);
     return fail('Order not found.', 404);
   }
-  await logResellerRequest(request, 200, true, order.id, null, started);
+  await logResellerRequest(request, 200, true, order.id, null, started, meta);
   return ok({
     order: {
       id: order.id, orderNumber: order.orderNumber, status: order.status, currency: order.currency,

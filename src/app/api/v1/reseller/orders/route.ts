@@ -11,7 +11,7 @@ const schema = z.object({
   productSlug: z.string().trim().min(2).max(80),
   configurationId: z.string().trim().min(1).max(80).optional().nullable(),
   addonIds: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
-  billingCycle: z.enum(['MONTHLY', 'QUARTERLY', 'SEMIANNUAL', 'ANNUAL']).default('MONTHLY'),
+  billingCycle: z.enum(['HOURLY', 'DAILY', 'MONTHLY', 'QUARTERLY', 'SEMIANNUAL', 'ANNUAL']).default('MONTHLY'),
   location: z.string().trim().min(1).max(100).optional().nullable(),
   operatingSystem: z.string().trim().min(1).max(100).optional().nullable(),
   gameVersion: z.string().trim().min(1).max(100).optional().nullable(),
@@ -49,26 +49,27 @@ export async function GET(request: NextRequest) {
   const started = Date.now();
   const auth = await authenticateResellerRequest(request);
   if ('response' in auth) return auth.response;
-  const { reseller } = auth.context;
+  const { reseller, apiKey } = auth.context;
   const orders = await prisma.order.findMany({ where: { resellerId: reseller.id }, orderBy: { createdAt: 'desc' }, take: 50, include: { items: true, services: true } });
-  await logResellerRequest(request, 200, true, reseller.id, null, started);
+  await logResellerRequest(request, 200, true, reseller.id, null, started, { apiKeyId: apiKey.id, resellerId: reseller.id });
   return ok({ orders: orders.map(serializeResellerOrder) });
 }
 
 export async function POST(request: NextRequest) {
   const started = Date.now();
-  const auth = await authenticateResellerRequest(request);
+  const auth = await authenticateResellerRequest(request, 'orders');
   if ('response' in auth) return auth.response;
-  const { reseller } = auth.context;
+  const { reseller, apiKey } = auth.context;
+  const meta = { apiKeyId: apiKey.id, resellerId: reseller.id };
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
     const message = parsed.error.issues[0]?.message ?? 'Invalid order request.';
-    await logResellerRequest(request, 422, false, reseller.id, message, started);
+    await logResellerRequest(request, 422, false, reseller.id, message, started, meta);
     return fail(message, 422);
   }
   try {
     const result = await placeResellerOrder(reseller, parsed.data);
-    await logResellerRequest(request, result.alreadyProcessed ? 200 : 201, true, result.order?.id ?? reseller.id, null, started);
+    await logResellerRequest(request, result.alreadyProcessed ? 200 : 201, true, result.order?.id ?? reseller.id, null, started, meta);
     after(async () => {
       try { await runJobs({ limit: 2 }); } catch (error) { console.error('[reseller:orders] background jobs failed', error); }
     });
@@ -76,11 +77,11 @@ export async function POST(request: NextRequest) {
     return ok({ alreadyProcessed: result.alreadyProcessed, wholesaleDiscountPercent: result.wholesaleDiscountPercent, order: full ? serializeResellerOrder(full) : null }, result.alreadyProcessed ? 200 : 201);
   } catch (error) {
     if (error instanceof ResellerOrderError) {
-      await logResellerRequest(request, error.status, false, reseller.id, error.message, started);
+      await logResellerRequest(request, error.status, false, reseller.id, error.message, started, meta);
       return fail(error.message, error.status);
     }
     console.error('[reseller:orders:post]', error);
-    await logResellerRequest(request, 500, false, reseller.id, 'Order creation failed.', started);
+    await logResellerRequest(request, 500, false, reseller.id, 'Order creation failed.', started, meta);
     return fail('Could not create the reseller order. Check the product configuration or contact support.', 500);
   }
 }

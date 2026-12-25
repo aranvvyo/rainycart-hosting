@@ -10,14 +10,19 @@ export type CurrencyCode = keyof typeof CURRENCIES;
 export const CURRENCY_CODES = Object.keys(CURRENCIES) as CurrencyCode[];
 
 export const BILLING_CYCLES = {
-  MONTHLY: { months: 1, label: 'Monthly', short: '1 mo' },
-  QUARTERLY: { months: 3, label: 'Quarterly', short: '3 mo' },
-  SEMIANNUAL: { months: 6, label: 'Semiannual', short: '6 mo' },
-  ANNUAL: { months: 12, label: 'Annual', short: '12 mo' },
+  HOURLY: { months: 1 / 730, hours: 1, label: 'Hourly', short: '1 hr' },
+  DAILY: { months: 1 / 30, hours: 24, label: 'Daily', short: '1 day' },
+  MONTHLY: { months: 1, hours: 730, label: 'Monthly', short: '1 mo' },
+  QUARTERLY: { months: 3, hours: 2190, label: 'Quarterly', short: '3 mo' },
+  SEMIANNUAL: { months: 6, hours: 4380, label: 'Semiannual', short: '6 mo' },
+  ANNUAL: { months: 12, hours: 8760, label: 'Annual', short: '12 mo' },
 } as const;
 
 export type BillingCycleCode = keyof typeof BILLING_CYCLES;
-export const BILLING_CYCLE_CODES = Object.keys(BILLING_CYCLES) as BillingCycleCode[];
+/** Cycles shown by the storefront UI. Keep this list stable so the frontend contract does not change. */
+export const BILLING_CYCLE_CODES: BillingCycleCode[] = ['MONTHLY', 'QUARTERLY', 'SEMIANNUAL', 'ANNUAL'];
+/** All cycles the backend accepts (hourly/daily only when a product enables them). */
+export const ALL_BILLING_CYCLE_CODES: BillingCycleCode[] = ['HOURLY', 'DAILY', 'MONTHLY', 'QUARTERLY', 'SEMIANNUAL', 'ANNUAL'];
 
 export type ProductCategoryCode =
   | 'RDP'

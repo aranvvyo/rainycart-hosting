@@ -9,6 +9,7 @@ export interface PricingProduct {
   basePriceUsd: number;
   setupFeeUsd: number;
   billingDiscounts: Record<string, number>;
+  supportedCycles?: string[];
   configurations: {
     id: string;
     name: string;
@@ -109,6 +110,7 @@ export function resolveProductForPricing(product: {
   basePriceUsd: unknown;
   setupFeeUsd: unknown;
   billingDiscounts: unknown;
+  supportedCycles?: string[];
   configurations: {
     id: string;
     name: string;
@@ -130,6 +132,7 @@ export function resolveProductForPricing(product: {
     basePriceUsd: Number(product.basePriceUsd),
     setupFeeUsd: Number(product.setupFeeUsd),
     billingDiscounts: discounts,
+    supportedCycles: product.supportedCycles,
     configurations: product.configurations.map((c) => ({
       id: c.id,
       name: c.name,
@@ -149,8 +152,12 @@ export function resolveProductForPricing(product: {
 /** Pure pricing engine. The browser uses it for instant totals; the server recomputes every order. */
 export function calculateQuote(input: PricingInput): Quote {
   const { product, billingCycle, currency, rate } = input;
-  const months = BILLING_CYCLES[billingCycle]?.months;
+  const meta = BILLING_CYCLES[billingCycle];
+  const months = meta?.months;
   if (!months) throw new PricingError('Invalid billing cycle.');
+  if (product.supportedCycles && product.supportedCycles.length > 0 && !product.supportedCycles.includes(billingCycle)) {
+    throw new PricingError(`The ${meta.label.toLowerCase()} billing cycle is not available for this product.`);
+  }
   if (!Number.isFinite(rate) || rate <= 0) throw new PricingError('Invalid currency conversion rate.');
 
   const config =
@@ -203,7 +210,7 @@ export function calculateQuote(input: PricingInput): Quote {
     },
     ...selectedAddons.map((addon) => ({
       label: addon.name,
-      detail: `Add-on · ${months} month${months > 1 ? 's' : ''}`,
+      detail: `Add-on · ${meta.label}`,
       baseUsd: roundMoney(addon.priceUsd * months),
       amount: roundMoney(addon.priceUsd * months * rate),
     })),

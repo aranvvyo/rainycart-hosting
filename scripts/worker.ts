@@ -12,7 +12,7 @@ try {
 }
 
 async function main() {
-  const { runJobs } = await import('../src/lib/jobs');
+  const { ensurePeriodicJobs, runJobs } = await import('../src/lib/jobs');
   const { prisma } = await import('../src/lib/prisma');
   const intervalMs = Math.max(2000, Number(process.env.WORKER_INTERVAL_MS || 5000));
   let stopping = false;
@@ -30,6 +30,7 @@ async function main() {
   console.log(`[worker] RainyCart worker started. Polling every ${intervalMs} ms.`);
   while (!stopping) {
     try {
+      await ensurePeriodicJobs().catch((error) => console.error('[worker] periodic schedule error', error));
       const result = await runJobs({ limit: 5 });
       if (result.processed > 0 || result.failed > 0) {
         console.log(`[worker] processed=${result.processed} failed=${result.failed}`);

@@ -3,7 +3,7 @@ import type { BillingCycle, HostingService, PterodactylPanel, Prisma } from '@pr
 import { prisma } from '../prisma';
 import { decryptSecret, randomBase64Url } from '../crypto';
 import { logApi } from '../http';
-import { addMonths } from '../format';
+import { addCycleDuration } from '../format';
 import { BILLING_CYCLES } from '../constants';
 
 export class PterodactylError extends Error {
@@ -459,7 +459,7 @@ export async function provisionPterodactylService(serviceId: string): Promise<Ho
   const attrs = created?.attributes;
   if (!attrs?.id || !attrs.identifier) throw new PterodactylError('Pterodactyl did not return the created server identifiers.');
 
-  const cycleMonths = BILLING_CYCLES[service.billingCycle as BillingCycle]?.months ?? 1;
+  const cycle = (service.billingCycle in BILLING_CYCLES ? service.billingCycle : 'MONTHLY') as keyof typeof BILLING_CYCLES;
   const provisionedAt = new Date();
   const host = (() => {
     try {
@@ -481,7 +481,7 @@ export async function provisionPterodactylService(serviceId: string): Promise<Ho
         location: locationLabel,
         pterodactylPanelId: panel.id,
         provisionedAt,
-        nextDueAt: addMonths(provisionedAt, cycleMonths),
+        nextDueAt: addCycleDuration(provisionedAt, cycle),
         lastSyncedAt: provisionedAt,
         suspendedAt: null,
         credentialsEncrypted: null,
@@ -774,4 +774,25 @@ export async function syncServiceFromPanel(serviceId: string): Promise<{ status:
     await prisma.hostingService.update({ where: { id: service.id }, data: { lastSyncedAt: new Date() } });
   }
   return { status: state, suspended: Boolean(attrs?.is_suspended), installing: Boolean(attrs?.is_installing) };
+}
+
+/** Synchronises status of up to 100 mapped Pterodactyl services. Individual failures are isolated. */
+export async function syncAllPterodactylServices(): Promise<{ checked: number; updated: number; errors: { serviceId: string; message: string }[] }> {
+  const services = await prisma.hostingService.findMany({
+    where: { status: { in: ['ACTIVE', 'SUSPENDED', 'EXPIRED'] }, pterodactylMapping: { isNot: null } },
+    orderBy: { lastSyncedAt: 'asc' },
+    take: 100,
+    select: { id: true },
+  });
+  let updated = 0;
+  const errors: { serviceId: string; message: string }[] = [];
+  for (const service of services) {
+    try {
+      await syncServiceFromPanel(service.id);
+      updated += 1;
+    } catch (error) {
+      errors.push({ serviceId: service.id, message: error instanceof Error ? error.message : 'Sync failed' });
+    }
+  }
+  return { checked: services.length, updated, errors };
 }

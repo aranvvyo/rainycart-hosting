@@ -4,6 +4,7 @@ import type { BillingCycle, Currency, OrderStatus, Prisma } from '@prisma/client
 import { prisma } from './prisma';
 import {
   BILLING_CYCLES,
+  ALL_BILLING_CYCLE_CODES,
   type BillingCycleCode,
   type CurrencyCode,
   type ProductCategoryCode,
@@ -19,6 +20,7 @@ import {
 } from './pricing';
 import { audit } from './http';
 import { notify } from './notifications';
+import { postWalletMovement, usdToMinor, WalletError } from './wallet';
 
 export { PricingError };
 
@@ -101,7 +103,7 @@ export async function quoteForCheckout(params: {
     getTaxPercent(),
   ]);
   if (!product) throw new PricingError('This product is not available.');
-  if (!BILLING_CYCLES[params.billingCycle]) throw new PricingError('Invalid billing cycle.');
+  if (!ALL_BILLING_CYCLE_CODES.includes(params.billingCycle)) throw new PricingError('Invalid billing cycle.');
   if (!(params.currency in rates.rates)) throw new PricingError('Unsupported currency.');
 
   let coupon: PricingCoupon | null = null;
@@ -179,7 +181,7 @@ export async function createOrder(params: CreateOrderParams) {
     if (product.fulfillment === 'PTERODACTYL' && (!product.pterodactylPanelId || !product.eggId || product.pterodactylLocationId === null)) {
       throw new PricingError('Ordering for this game product is not open yet. An administrator must connect a Pterodactyl panel, egg and location first.');
     }
-    if (!BILLING_CYCLES[params.billingCycle]) throw new PricingError('Invalid billing cycle.');
+    if (!ALL_BILLING_CYCLE_CODES.includes(params.billingCycle)) throw new PricingError('Invalid billing cycle.');
     if (!(params.currency in rate.rates)) throw new PricingError('Unsupported currency.');
 
     const locations = Array.isArray(product.locations) ? (product.locations as string[]) : [];
@@ -464,18 +466,32 @@ export async function settleOrder(
     let paymentId = input.paymentId ?? null;
 
     if (input.walletDebitUserId) {
-      await tx.$queryRaw`SELECT id FROM "Wallet" WHERE "userId" = ${input.walletDebitUserId} FOR UPDATE`;
-      const wallet = await tx.wallet.findUnique({ where: { userId: input.walletDebitUserId } });
-      const amountUsd = Number(order.baseTotalUsd);
-      if (!wallet || Number(wallet.balanceUsd) < amountUsd) {
-        throw new OrderPaymentError('Insufficient wallet balance. Top up your wallet or choose another payment method.', 400);
+      if (input.walletDebitUserId !== order.userId) throw new OrderPaymentError('Invalid wallet.', 403);
+      const amountMinor = usdToMinor(order.baseTotalUsd);
+      try {
+        await postWalletMovement({
+          userId: order.userId,
+          amountMinor,
+          direction: 'DEBIT',
+          type: 'DEBIT',
+          description: order.items.some((i) => i.productSlug === 'wallet-topup')
+            ? `Wallet top-up order ${order.orderNumber}`
+            : `Order ${order.orderNumber}`,
+          txRef: `order:${order.id}`,
+          counterAccount: 'ORDER_REVENUE',
+          reference: order.orderNumber,
+          metadata: { orderId: order.id, orderNumber: order.orderNumber },
+          db: tx,
+        });
+      } catch (error) {
+        if (error instanceof WalletError) {
+          throw new OrderPaymentError(error.status === 402 ? 'Insufficient wallet balance. Top up your wallet or choose another payment method.' : error.message, error.status === 402 ? 400 : error.status);
+        }
+        throw error;
       }
-      const debited = await tx.wallet.update({
-        where: { id: wallet.id },
-        data: { balanceUsd: { decrement: amountUsd } },
-      });
-      const walletPayment = await tx.payment.create({
-        data: {
+      const walletPayment = await tx.payment.upsert({
+        where: { idempotencyKey: `wallet:${order.id}` },
+        create: {
           userId: order.userId,
           orderId: order.id,
           invoiceId: order.invoice?.id ?? null,
@@ -491,21 +507,9 @@ export async function settleOrder(
           settlementExchangeRate: 1,
           idempotencyKey: `wallet:${order.id}`,
         },
+        update: {},
       });
       paymentId = walletPayment.id;
-      await tx.walletTransaction.create({
-        data: {
-          walletId: wallet.id,
-          userId: order.userId,
-          type: 'DEBIT',
-          amountUsd,
-          balanceAfterUsd: debited.balanceUsd,
-          description: order.items.some((i) => i.productSlug === 'wallet-topup')
-            ? `Wallet top-up order ${order.orderNumber}`
-            : `Order ${order.orderNumber}`,
-          reference: order.orderNumber,
-        },
-      });
     }
     if (paymentId) {
       await tx.payment.update({
@@ -526,24 +530,20 @@ export async function settleOrder(
       await tx.invoice.update({ where: { id: order.invoice.id }, data: { status: 'PAID', paidAt: now } });
     }
 
-    // Wallet top-up orders credit the wallet and stop here.
+    // Wallet top-up orders credit the wallet through the double-entry ledger and stop here.
     if (order.items.some((item) => item.productSlug === 'wallet-topup')) {
       const amount = Number(order.baseTotalUsd);
-      const wallet = await tx.wallet.upsert({
-        where: { userId: order.userId },
-        create: { userId: order.userId, balanceUsd: amount },
-        update: { balanceUsd: { increment: amount } },
-      });
-      await tx.walletTransaction.create({
-        data: {
-          walletId: wallet.id,
-          userId: order.userId,
-          type: 'CREDIT',
-          amountUsd: amount,
-          balanceAfterUsd: wallet.balanceUsd,
-          description: `Wallet top-up · ${order.orderNumber}`,
-          reference: order.orderNumber,
-        },
+      await postWalletMovement({
+        userId: order.userId,
+        amountMinor: usdToMinor(order.baseTotalUsd),
+        direction: 'CREDIT',
+        type: 'DEPOSIT',
+        description: `Wallet top-up · ${order.orderNumber}`,
+        txRef: `topup:${order.id}`,
+        counterAccount: 'GATEWAY_CLEARING',
+        reference: order.orderNumber,
+        metadata: { orderId: order.id, gateway: input.gateway },
+        db: tx,
       });
       await notify(
         order.userId,

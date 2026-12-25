@@ -105,6 +105,7 @@ export async function handleNowPaymentsWebhook(
     const priceAmount = asNumber(payload.price_amount);
     const priceCurrency = (asString(payload.price_currency) ?? 'usd').toUpperCase();
     const payCurrency = asString(payload.pay_currency);
+    const payAddress = asString(payload.pay_address);
     const payAmount = asNumber(payload.pay_amount);
     const actuallyPaid = asNumber(payload.actually_paid);
 
@@ -122,6 +123,7 @@ export async function handleNowPaymentsWebhook(
         provider: 'nowpayments',
         providerPaymentId,
         payCurrency,
+        payAddress,
         payAmount: payAmount ?? undefined,
         actuallyPaid: actuallyPaid ?? undefined,
         priceAmount: priceAmount ?? undefined,
@@ -133,6 +135,7 @@ export async function handleNowPaymentsWebhook(
       update: {
         providerPaymentId,
         payCurrency,
+        payAddress,
         payAmount: payAmount ?? undefined,
         actuallyPaid: actuallyPaid ?? undefined,
         priceAmount: priceAmount ?? undefined,

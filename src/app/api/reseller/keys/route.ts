@@ -7,7 +7,7 @@ import { generateResellerKey } from '@/lib/reseller';
 
 export const dynamic = 'force-dynamic';
 
-const createSchema = z.object({ label: z.string().trim().min(2, 'Label must be at least 2 characters.').max(60) });
+const createSchema = z.object({ label: z.string().trim().min(2, 'Label must be at least 2 characters.').max(60), scopes: z.array(z.enum(['read', 'orders', 'services'])).min(1).max(3).optional() });
 const revokeSchema = z.object({ id: z.string().min(3).max(80) });
 
 export async function POST(request: NextRequest) {
@@ -23,9 +23,10 @@ export async function POST(request: NextRequest) {
   const parsed = createSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Enter a label for the key.', 422);
   const generated = generateResellerKey();
-  const record = await prisma.resellerApiKey.create({ data: { resellerId: reseller.id, label: parsed.data.label, keyPrefix: generated.prefix, keyHash: generated.hash } });
+  const scopes = parsed.data.scopes && parsed.data.scopes.length > 0 ? parsed.data.scopes : ['read', 'orders', 'services'];
+  const record = await prisma.resellerApiKey.create({ data: { resellerId: reseller.id, label: parsed.data.label, keyPrefix: generated.prefix, keyHash: generated.hash, scopes } });
   await audit({ userId: user.id, action: 'reseller.api_key_created', entity: 'ResellerApiKey', entityId: record.id, metadata: { label: record.label, prefix: record.keyPrefix }, ip: getClientIp(request) });
-  return ok({ key: generated.plain, record: { id: record.id, label: record.label, keyPrefix: record.keyPrefix, createdAt: record.createdAt } });
+  return ok({ key: generated.plain, record: { id: record.id, label: record.label, keyPrefix: record.keyPrefix, scopes: record.scopes, createdAt: record.createdAt } });
 }
 
 export async function DELETE(request: NextRequest) {

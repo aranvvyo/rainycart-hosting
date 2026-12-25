@@ -99,3 +99,11 @@ export function maskIp(ip: string | null | undefined): string {
   if (parts.length === 4) return `${parts[0]}.${parts[1]}.${parts[2]}.•••`;
   return ip;
 }
+
+/** Adds a billing cycle duration to a date (supports hourly/daily and calendar months). */
+export function addCycleDuration(date: Date, cycle: 'HOURLY' | 'DAILY' | 'MONTHLY' | 'QUARTERLY' | 'SEMIANNUAL' | 'ANNUAL', count = 1): Date {
+  if (cycle === 'HOURLY') return new Date(date.getTime() + count * 3600000);
+  if (cycle === 'DAILY') return new Date(date.getTime() + count * 86400000);
+  const months = cycle === 'MONTHLY' ? 1 : cycle === 'QUARTERLY' ? 3 : cycle === 'SEMIANNUAL' ? 6 : 12;
+  return addMonths(date, months * count);
+}

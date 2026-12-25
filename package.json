@@ -2,7 +2,7 @@
   "name": "rainycart-hosting",
   "version": "1.0.0",
   "private": true,
-  "description": "RainyCart Hosting — premium VPS, RDP and game server hosting platform",
+  "description": "RainyCart Hosting \u2014 premium VPS, RDP and game server hosting platform",
   "scripts": {
     "dev": "next dev -H 0.0.0.0 -p 3000",
     "build": "prisma generate && next build",
@@ -13,8 +13,10 @@
     "db:migrate": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
-    "worker": "tsx scripts/worker.ts",
-    "db:dev": "tsx scripts/dev-db.ts"
+    "worker": "NODE_OPTIONS=--conditions=react-server tsx scripts/worker.ts",
+    "db:dev": "tsx scripts/dev-db.ts",
+    "test": "NODE_OPTIONS=--conditions=react-server tsx --test tests/*.test.ts",
+    "test:backend": "NODE_OPTIONS=--conditions=react-server tsx --test tests/backend.test.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -30,6 +32,7 @@
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "recharts": "^2.15.4",
+    "server-only": "^0.0.1",
     "tailwind-merge": "^2.6.0",
     "zod": "^3.25.76"
   },

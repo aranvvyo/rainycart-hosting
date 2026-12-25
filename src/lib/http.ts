@@ -77,6 +77,8 @@ export function rateLimit(key: string, limit: number, windowMs: number): { allow
 
 export async function logApi(input: {
   source: string;
+  apiKeyId?: string | null;
+  resellerId?: string | null;
   method: string;
   path: string;
   statusCode?: number | null;
@@ -89,6 +91,8 @@ export async function logApi(input: {
     await prisma.apiLog.create({
       data: {
         source: input.source,
+        apiKeyId: input.apiKeyId ?? null,
+        resellerId: input.resellerId ?? null,
         method: input.method,
         path: input.path,
         statusCode: input.statusCode ?? null,

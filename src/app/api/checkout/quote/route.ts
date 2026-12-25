@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { getViewer } from '@/lib/auth';
-import { BILLING_CYCLE_CODES, CURRENCY_CODES } from '@/lib/constants';
+import { ALL_BILLING_CYCLE_CODES, CURRENCY_CODES } from '@/lib/constants';
 import { fail, getClientIp, isSameOrigin, ok, rateLimit, tooMany } from '@/lib/http';
 import { quoteForCheckout, PricingError } from '@/lib/orders';
 
@@ -11,7 +11,7 @@ const schema = z.object({
   productSlug: z.string().min(1).max(120),
   configurationId: z.string().max(60).optional().nullable(),
   addonIds: z.array(z.string().max(60)).max(20).optional(),
-  billingCycle: z.enum(BILLING_CYCLE_CODES as [string, ...string[]]),
+  billingCycle: z.enum(ALL_BILLING_CYCLE_CODES as [string, ...string[]]),
   currency: z.enum(CURRENCY_CODES as [string, ...string[]]),
   couponCode: z.string().trim().max(40).optional().nullable(),
 });

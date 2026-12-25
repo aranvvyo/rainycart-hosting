@@ -3,11 +3,12 @@ import type { BillingCycle } from '@prisma/client';
 import { prisma } from '../prisma';
 import { notifyStaff, notify } from '../notifications';
 import { BILLING_CYCLES } from '../constants';
-import { addMonths } from '../format';
+import { addCycleDuration } from '../format';
 import {
   provisionPterodactylService,
   PterodactylError,
 } from './pterodactyl';
+import { getSupplierAdapter } from './adapters';
 
 export class ProvisioningError extends Error {
   retryable: boolean;
@@ -73,12 +74,23 @@ export async function provisionOrder(orderId: string): Promise<ProvisionResult> 
     } else if (fulfillment === 'MANUAL') {
       manualPending = true;
     } else {
-      // Supplier drivers without verified, configured endpoints must never simulate success.
-      errors.push({
-        serviceId: service.id,
-        message: 'No automated supplier driver is configured for this product. Complete the supplier integration or provision it manually.',
-        retryable: false,
-      });
+      // Supplier adapters: only implemented drivers are called. Unverified drivers never simulate success.
+      const supplier = service.supplierId ? await prisma.supplier.findUnique({ where: { id: service.supplierId } }) : null;
+      const adapter = getSupplierAdapter(supplier);
+      if (adapter.mode === 'manual') {
+        manualPending = true;
+        await prisma.hostingService.update({ where: { id: service.id }, data: { configuration: { ...config, fulfillment: 'MANUAL', supplierDriver: adapter.driver } as object } });
+      } else {
+        try {
+          await adapter.provision(service.id);
+        } catch (error) {
+          errors.push({
+            serviceId: service.id,
+            message: error instanceof Error ? error.message : 'Supplier provisioning failed.',
+            retryable: false,
+          });
+        }
+      }
     }
   }
 
@@ -158,7 +170,7 @@ export async function activateManualService(input: {
     note: input.note ?? null,
   };
   const { encryptSecret } = await import('../crypto');
-  const cycleMonths = BILLING_CYCLES[service.billingCycle as BillingCycle]?.months ?? 1;
+  const cycle = (service.billingCycle in BILLING_CYCLES ? service.billingCycle : 'MONTHLY') as keyof typeof BILLING_CYCLES;
   const now = new Date();
   const updated = await prisma.hostingService.update({
     where: { id: service.id },
@@ -167,7 +179,7 @@ export async function activateManualService(input: {
       ipAddress: input.ipAddress,
       hostname: input.hostname ?? null,
       provisionedAt: now,
-      nextDueAt: addMonths(now, cycleMonths),
+      nextDueAt: addCycleDuration(now, cycle),
       credentialsEncrypted: input.username || input.password ? encryptSecret(JSON.stringify(credentialPayload)) : null,
       lastSyncedAt: now,
     },

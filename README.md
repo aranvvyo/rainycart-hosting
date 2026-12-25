@@ -90,14 +90,18 @@ In development, when `RESEND_API_KEY` is empty, verification/reset links are log
 - Webhook: `${APP_URL}/api/webhooks/nowpayments`; `x-nowpayments-sig` verified as HMAC-SHA512 over deeply key-sorted compact JSON. `finished` settles; `partially_paid` marks the payment UNDERPAID (not activated); duplicate events are de-duplicated in `Webhook`.
 - Settlement: USD. Wallet top-ups and non-USD orders settle at the USD value fixed at invoice creation.
 
-### Wallet
+### Wallet (double-entry ledger)
 
-- Balances are in USD. Wallet payments settle inside the same DB transaction as the order (row locks), so insufficient balance fails without creating a service.
-- Wallet top-ups use orders with product slug `wallet-topup`; they credit the wallet only after verified payment.
+- Balances are stored in USD minor units (`Wallet.balanceMinor`, integer cents) and mirrored to `balanceUsd` for existing UI queries. All arithmetic uses BigInt minor units; floating point is never used for balances.
+- Every movement posts a balanced `LedgerTransaction` with DEBIT and CREDIT `LedgerEntry` rows (customer wallet vs clearing/revenue/refund/adjustment/withdrawal account) and a `WalletTransaction` with a unique `txRef`. Duplicate credits/debits are rejected by the unique reference and row locks (`FOR UPDATE`). Negative balances are blocked.
+- APIs: `GET /api/wallet`, `GET /api/wallet/transactions`, `POST /api/wallet/topup`, `POST /api/wallet/withdraw` (admin-enabled), `POST /api/wallet/transfer` (admin-enabled). Admin adjustments require a reason and are audited.
+- Top-ups credit the ledger only after verified payment. Wallet payments debit and settle inside the same DB transaction as the order. Withdrawals debit (hold) funds immediately; rejection refunds them. Transfers lock both wallets in deterministic order.
+- `reconcileWallet()` / `GET /api/wallet` verify the ledger sum equals the stored balance. Admin `GET /api/admin/wallets/{userId}` shows transactions and ledger entries.
 
 ### Refunds
 
-- Admin → Order → **Refund to wallet** credits the order's USD base total to the customer wallet, marks the order/invoice/payment REFUNDED, cancels services and terminates mapped Pterodactyl servers. Gateway-side refunds are not automated because no provider refund endpoints were verified. Wallet top-up cash refunds are handled manually by billing.
+- Admin → Order → **Refund to wallet** credits the order's USD base total to the customer wallet through the ledger, marks the order/invoice/payment REFUNDED, cancels services and terminates mapped Pterodactyl servers. Gateway-side refunds are not automated because no provider refund endpoints were verified; wallet top-up cash refunds are handled manually by billing.
+- Payment providers live behind a registry (`src/lib/payments/providers.ts`) so new gateways can be added without changing checkout. Provider keys are configured in Admin and stored encrypted.
 
 ## Pterodactyl
 
@@ -114,16 +118,23 @@ In development, when `RESEND_API_KEY` is empty, verification/reset links are log
 
 - Docs page: `/reseller/docs`.
 - Base path: `/api/v1/reseller`; authentication `X-API-Key: rcr_live_...` (hash-only storage; shown once).
-- `GET /products`, `GET /orders`, `GET /orders/{id}`, `POST /orders`.
-- Orders are created in USD at `1 − wholesaleDiscountPercent` of retail (then billing-cycle discounts), paid instantly from the reseller wallet in a locked transaction, and queued for provisioning. Idempotency keys prevent double charging; insufficient balance cancels/voids the order with HTTP 402.
-- Rate limits are enforced per minute via `ResellerApiUsage` rows and the reseller's `rateLimitPerMinute`; monthly order limits use `monthlyOrderLimit`. API usage is logged in API Logs. Master supplier/panel credentials are never exposed.
+- `GET /products`, `GET /products/{slug}`, `GET /orders`, `GET /orders/{id}`, `POST /orders`.
+- `GET /services`, `GET /services/{id}`, `POST /services/{id}/renew`, `POST /services/{id}/cancel`.
+- `GET /usage` (wallet ledger, profit tracking, limits, customers), `GET /customers`.
+- Keys carry scopes (`read`, `orders`, `services`). Keys are hashed; only the plaintext is shown once at creation. Admin can list/revoke keys (`GET /api/admin/reseller-keys`, `POST /api/admin/reseller-keys/{id}/revoke`).
+- Orders are created in USD at `1 − wholesaleDiscountPercent` of retail (then billing-cycle discounts), paid instantly from the reseller wallet in a locked transaction with its own `ResellerTransaction` ledger (minor units, unique `txRef`), and queued for provisioning. Profit is stored on the order (`resellerRetailUsd`, `resellerProfitUsd`). Idempotency keys prevent double charging; insufficient balance cancels/voids the order with HTTP 402.
+- Reseller service renewals debit the reseller wallet idempotently per request key and per service period; cancellation requests are ownership-checked.
+- Rate limits are enforced per minute via `ResellerApiUsage` rows and the reseller's `rateLimitPerMinute`; monthly order limits use `monthlyOrderLimit`. Every request is logged with `resellerId`/`apiKeyId`. Master supplier/panel credentials are never exposed.
 
 ## Background jobs, worker and cron
 
 - Queue table: `BackgroundJob`. Producer: payment settlement / reseller orders enqueue `PROVISION_ORDER`. Claiming uses `FOR UPDATE SKIP LOCKED`; retries back off and mark `FAILED` after `maxAttempts`.
 - Consumers: inline `after()` on payment routes, `npm run worker`, and `GET/POST /api/cron/worker` with `Authorization: Bearer $CRON_SECRET`.
-- Renewals: `GET/POST /api/cron/renewals` sends one reminder per due date inside 3 days, marks overdue services EXPIRED and suspends mapped Pterodactyl servers, and notifies customers/staff. It never auto-charges a wallet. Schedule it e.g. hourly or daily with an external scheduler.
+- Job types: `PROVISION_ORDER`, `SYNC_SERVICE`, `SYNC_ALL_SERVICES`, `RECONCILE_PAYMENTS`, `RETRY_WEBHOOKS`, `RENEWAL_CYCLE`, `SYNC_RESELLERS`, `CLEANUP`. Backoff is exponential (30s, 60s, 120s… max 1h); exhausted jobs are dead-lettered (`FAILED` + `deadLetterAt`) and staff are alerted. Stale `PROCESSING` locks are recovered after 10 minutes.
+- Renewals: `GET/POST /api/cron/renewals` (and the `RENEWAL_CYCLE` job) sends one reminder per due date inside 3 days. On the due date it attempts an automatic wallet renewal (setting `autoRenewEnabled`, default on; idempotent per service due date), keeps unpaid services in a grace period (`graceDays`, default 3), then suspends/expires them and suspends mapped Pterodactyl servers. Successful renewal restores suspended Pterodactyl servers. Admin → Settings controls `autoRenewEnabled` and `graceDays`.
+- Periodic jobs are scheduled idempotently by the worker/cron route (`reconcile` every 10 min, service sync and webhook retry every 15 min, reseller sync and renewal cycle hourly, cleanup daily). Failed jobs can be retried from the admin API.
 - `/api/health` returns database reachability for container health checks.
+- Backend API reference: [`docs/API.md`](docs/API.md).
 
 ## Docker deployment
 
@@ -152,9 +163,32 @@ src/components/         UI primitives, shells, charts, admin modules, client for
 src/lib/                prisma, auth, crypto, currency, pricing, orders, payments, provisioning, settings, jobs, renewals, reseller
 ```
 
+## Backend completion notes (v2)
+
+- Added Prisma migration `prisma/migrations/0002_backend_completion`: minor-unit wallet balances, double-entry `LedgerTransaction`/`LedgerEntry`, `WalletWithdrawal`, `ResellerTransaction`, API key scopes, reseller profit fields, job idempotency/dead-letter fields, hourly/daily cycles and product `supportedCycles`.
+- New customer APIs: wallet summary/history/withdraw/transfer, `GET /api/orders`.
+- New admin APIs: customers, orders, services, invoices, transactions, wallets/ledger, withdrawals, webhooks, audit/API logs, jobs, reseller keys, reports; job/webhook/payment retry/reconcile actions; withdrawal processing; ledger-based wallet adjustments.
+- Automatic renewals and full worker job set are implemented. Datalix automation still requires official API documentation and credentials; no endpoints were invented.
+- Checkout supports hourly/daily cycles when enabled on a product. Partial wallet + gateway split payments are not enabled because the configured gateways do not support a combined split settlement contract.
+- Tests: `npm run test:backend` runs 12 integration tests against PostgreSQL with mocked provider APIs (FamGateway, NOWPayments, Pterodactyl). They are mock tests, not proof of live provider behaviour.
+
+## How to apply the database migration
+
+```bash
+# Fresh database (applies 0001_init then 0002_backend_completion):
+npx prisma migrate deploy
+# Database previously created with `prisma db push` (no migration history):
+# back up first, then either baseline + deploy or sync the schema:
+npx prisma db push
+# then seed/update roles/catalog if needed:
+npm run db:seed
+```
+
+Migration `0002` is additive: it creates new tables/enums/columns and backfills `balanceMinor` from existing `balanceUsd`. It does not delete customer data.
+
 ## Verification status and known limits
 
-- TypeScript typecheck and `next build` are run in this workspace.
+- TypeScript typecheck, `next build`, `npm run test:backend` (12 tests) and HTTP smoke checks are run in this workspace.
 - Live FamGateway/NOWPayments payments require real provider keys and webhook secrets; without them those methods stay disabled with clear configuration errors. No payment or provisioning success is simulated.
 - Live Pterodactyl provisioning/console/metrics require a real panel URL with valid Application/Client API keys; the admin flow (test/sync) reports provider errors verbatim.
 - Datalix API documentation was not supplied, so no Datalix endpoints were invented; VPS/RDP/dedicated orders use manual fulfilment.

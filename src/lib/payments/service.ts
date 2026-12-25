@@ -9,6 +9,7 @@ import { roundMoney } from '../format';
 import { audit, logApi } from '../http';
 import { notify } from '../notifications';
 import { OrderPaymentError, settleOrder } from '../orders';
+import { paymentProviders } from './providers';
 import { createFamOrder, verifyFamOrder, FamGatewayError } from './famgateway';
 import { createNowInvoice, NowPaymentsError } from './nowpayments';
 
@@ -239,6 +240,9 @@ export async function startPayment(
     return toInstructions(payment, order);
   }
 
+  if (!paymentProviders.some((provider) => provider.code === gateway)) {
+    throw new PaymentError('Unsupported payment method.', 400);
+  }
   throw new PaymentError('Unsupported payment method.', 400);
 }
 
@@ -331,3 +335,60 @@ export function webhookEventId(rawBody: string): string {
 }
 
 export { OrderPaymentError };
+
+/**
+ * Periodic payment reconciliation. Only server-side verified provider responses can settle payments.
+ *  - FamGateway pending payments are verified through /verify-order.php.
+ *  - Expired crypto invoices are marked EXPIRED without crediting anything.
+ */
+export async function reconcilePendingPayments(): Promise<{ famOrdersChecked: number; famSettled: number; expiredCrypto: number }> {
+  const staleBefore = new Date(Date.now() - 2 * 86400000);
+  const pendingFam = await prisma.payment.findMany({
+    where: { gateway: 'famgateway', status: { in: ['PENDING', 'UNDERPAID'] }, createdAt: { gte: staleBefore } },
+    select: { orderId: true },
+    distinct: ['orderId'],
+    take: 100,
+  });
+  let famSettled = 0;
+  for (const row of pendingFam) {
+    try {
+      const result = await reconcileFamPayments(row.orderId);
+      if (result.settled) famSettled += 1;
+    } catch (error) {
+      await logApi({ source: 'payments:reconcile', method: 'VERIFY', path: '/reconcile/famgateway', ok: false, reference: row.orderId, error: error instanceof Error ? error.message : 'Reconcile failed' });
+    }
+  }
+  const expired = await prisma.payment.updateMany({
+    where: { gateway: 'nowpayments', status: 'PENDING', expiresAt: { lt: new Date() } },
+    data: { status: 'EXPIRED', failureReason: 'Crypto invoice expired before payment was confirmed.' },
+  });
+  return { famOrdersChecked: pendingFam.length, famSettled, expiredCrypto: expired.count };
+}
+
+/**
+ * Retries signature-verified webhook failures by re-verifying the payment with the provider.
+ * Stored webhook payloads are never trusted directly; FamGateway is re-checked server-to-server.
+ */
+export async function retryFailedWebhooks(): Promise<{ retried: number; recovered: number }> {
+  const failed = await prisma.webhook.findMany({
+    where: { provider: 'famgateway', status: 'FAILED', createdAt: { gte: new Date(Date.now() - 7 * 86400000) } },
+    orderBy: { createdAt: 'asc' },
+    take: 50,
+  });
+  let recovered = 0;
+  for (const webhook of failed) {
+    if (!webhook.reference) continue;
+    const payment = await prisma.payment.findUnique({ where: { gateway_providerOrderId: { gateway: 'famgateway', providerOrderId: webhook.reference } } });
+    if (!payment) continue;
+    try {
+      const result = await reconcileFamPayments(payment.orderId);
+      if (result.orderStatus && !['PENDING_PAYMENT', 'FAILED'].includes(result.orderStatus)) {
+        await prisma.webhook.update({ where: { id: webhook.id }, data: { status: 'PROCESSED', processedAt: new Date(), error: null } });
+        recovered += 1;
+      }
+    } catch {
+      /* keep FAILED for the next run */
+    }
+  }
+  return { retried: failed.length, recovered };
+}

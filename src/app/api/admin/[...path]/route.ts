@@ -17,6 +17,9 @@ import {
   PterodactylError,
 } from '@/lib/provisioning/pterodactyl';
 import { setFamGatewayConfig, setNowPaymentsConfig, setSetting, getFamGatewayConfig, getNowPaymentsConfig } from '@/lib/settings';
+import { adminAdjustWallet, processWithdrawal, postWalletMovement, usdToMinor, WalletError } from '@/lib/wallet';
+import { reconcileFamPayments, retryFailedWebhooks } from '@/lib/payments/service';
+import { retryJob, runJobs } from '@/lib/jobs';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,6 +31,9 @@ const PERMISSION_FOR: Record<string, PermissionKey> = {
   gateways: 'payments.manage', currency: 'settings.manage',
   coupons: 'coupons.manage', affiliates: 'affiliates.manage', resellers: 'resellers.manage',
   tickets: 'tickets.manage', notifications: 'customers.manage', settings: 'settings.manage',
+  transactions: 'payments.manage', payments: 'payments.manage', invoices: 'invoices.manage',
+  jobs: 'logs.view', webhooks: 'logs.view', 'audit-logs': 'logs.view', 'api-logs': 'logs.view', logs: 'logs.view',
+  reports: 'reports.view', withdrawals: 'wallets.manage', 'reseller-keys': 'resellers.manage', cron: 'logs.view',
 };
 
 function guard(user: AuthUser, segment: string) {
@@ -45,11 +51,27 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ pa
 
   switch (path[0]) {
     case 'products':
-      return ok(await prisma.product.findMany({ orderBy: { sortOrder: 'asc' }, include: { configurations: { orderBy: { sortOrder: 'asc' } }, addons: { orderBy: { sortOrder: 'asc' } }, supplier: true, pterodactylPanel: true } }));
+      return ok(await prisma.product.findMany({
+        orderBy: { sortOrder: 'asc' },
+        include: {
+          configurations: { orderBy: { sortOrder: 'asc' } },
+          addons: { orderBy: { sortOrder: 'asc' } },
+          supplier: { select: { id: true, name: true, slug: true, driver: true, isActive: true, autoProvision: true } },
+          pterodactylPanel: { select: { id: true, name: true, baseUrl: true, isActive: true } },
+        },
+      }));
     case 'suppliers':
-      return ok(await prisma.supplier.findMany({ orderBy: { createdAt: 'asc' } }));
-    case 'pterodactyl':
-      return ok(await prisma.pterodactylPanel.findMany({ orderBy: { createdAt: 'asc' } }));
+      return ok(await prisma.supplier.findMany({
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, name: true, slug: true, driver: true, baseUrl: true, notes: true, isActive: true, autoProvision: true, lastTestedAt: true, lastStatus: true, lastError: true, createdAt: true, updatedAt: true, _count: { select: { products: true, services: true } } },
+      }));
+    case 'pterodactyl': {
+      const panels = await prisma.pterodactylPanel.findMany({
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, name: true, baseUrl: true, clientKeyNote: true, isActive: true, lastTestedAt: true, lastStatus: true, lastError: true, syncedAt: true, createdAt: true, updatedAt: true, clientKeyEncrypted: true, locationsJson: true, nestsJson: true, _count: { select: { products: true, services: true } } },
+      });
+      return ok(panels.map(({ clientKeyEncrypted, ...panel }) => ({ ...panel, clientKeyConfigured: Boolean(clientKeyEncrypted) })));
+    }
     case 'gateways': {
       const [fam, now] = await Promise.all([getFamGatewayConfig(), getNowPaymentsConfig()]);
       return ok({ famgateway: { enabled: fam.enabled, configured: fam.configured }, nowpayments: { enabled: now.enabled, configured: now.configured, ipnConfigured: Boolean(now.ipnSecret) } });
@@ -64,6 +86,130 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ pa
       return ok(await prisma.affiliate.findMany({ orderBy: { createdAt: 'desc' }, include: { user: { select: { name: true, email: true } }, _count: { select: { referrals: true, commissions: true } } } }));
     case 'resellers':
       return ok(await prisma.reseller.findMany({ orderBy: { createdAt: 'desc' }, include: { user: { select: { name: true, email: true } }, _count: { select: { orders: true, services: true, apiKeys: true } } } }));
+    case 'customers': {
+      const url = new URL(_request.url);
+      const q = (url.searchParams.get('q') ?? '').trim();
+      const page = Math.max(1, Number(url.searchParams.get('page') ?? 1) || 1);
+      const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') ?? 50) || 50));
+      const where = q ? { OR: [{ email: { contains: q, mode: 'insensitive' as const } }, { name: { contains: q, mode: 'insensitive' as const } }] } : {};
+      const [users, total] = await Promise.all([
+        prisma.user.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (page - 1) * limit, take: limit, select: { id: true, name: true, email: true, phone: true, country: true, currency: true, status: true, emailVerifiedAt: true, twoFactorEnabled: true, lastLoginAt: true, createdAt: true, role: { select: { key: true, name: true } }, wallet: { select: { balanceMinor: true, balanceUsd: true } }, _count: { select: { orders: true, services: true } } } }),
+        prisma.user.count({ where }),
+      ]);
+      return ok({
+        customers: users.map((user) => ({
+          ...user,
+          wallet: user.wallet ? { balanceMinor: user.wallet.balanceMinor.toString(), balanceUsd: Number(user.wallet.balanceUsd) } : null,
+        })),
+        page,
+        limit,
+        total,
+      });
+    }
+    case 'orders': {
+      const url = new URL(_request.url);
+      const status = url.searchParams.get('status');
+      const resellerId = url.searchParams.get('resellerId');
+      const take = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') ?? 50) || 50));
+      return ok(await prisma.order.findMany({
+        where: { ...(status ? { status: status as never } : {}), ...(resellerId ? { resellerId } : {}) },
+        orderBy: { createdAt: 'desc' }, take,
+        include: { user: { select: { id: true, name: true, email: true } }, items: true, services: { select: { id: true, name: true, status: true } }, payments: { select: { id: true, gateway: true, status: true, amount: true, currency: true } } },
+      }));
+    }
+    case 'services':
+      return ok(await prisma.hostingService.findMany({ orderBy: { createdAt: 'desc' }, take: 200, include: { user: { select: { id: true, name: true, email: true } }, pterodactylMapping: { select: { panelId: true, pterodactylServerId: true, serverIdentifier: true } } } }));
+    case 'invoices':
+      return ok(await prisma.invoice.findMany({ orderBy: { createdAt: 'desc' }, take: 200, include: { user: { select: { id: true, name: true, email: true } }, order: { select: { id: true, orderNumber: true } } } }));
+    case 'transactions':
+    case 'payments': {
+      const url = new URL(_request.url);
+      const status = url.searchParams.get('status');
+      const gateway = url.searchParams.get('gateway');
+      const take = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') ?? 50) || 50));
+      return ok(await prisma.payment.findMany({
+        where: { ...(status ? { status: status as never } : {}), ...(gateway ? { gateway } : {}) },
+        orderBy: { createdAt: 'desc' }, take,
+        include: { user: { select: { id: true, name: true, email: true } }, order: { select: { id: true, orderNumber: true, status: true } }, cryptoTransaction: true, gatewayTransactions: { orderBy: { createdAt: 'desc' }, take: 5 } },
+      }));
+    }
+    case 'wallets': {
+      if (path[1]) {
+        const userId = path[1];
+        const [wallet, transactions, ledger] = await Promise.all([
+          prisma.wallet.findUnique({ where: { userId }, include: { user: { select: { id: true, name: true, email: true } } } }),
+          prisma.walletTransaction.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 100 }),
+          prisma.ledgerEntry.findMany({ where: { wallet: { userId } }, orderBy: { createdAt: 'desc' }, take: 200, include: { transaction: { select: { reference: true, type: true, description: true } } } }),
+        ]);
+        if (!wallet) return fail('Wallet not found.', 404);
+        return ok({
+          wallet: { userId, balanceMinor: wallet.balanceMinor.toString(), balanceUsd: Number(wallet.balanceUsd), user: wallet.user },
+          transactions: transactions.map((tx) => ({ ...tx, amountMinor: tx.amountMinor.toString(), balanceAfterMinor: tx.balanceAfterMinor.toString() })),
+          ledger: ledger.map((entry) => ({ ...entry, amountMinor: entry.amountMinor.toString() })),
+        });
+      }
+      const wallets = await prisma.wallet.findMany({ orderBy: { updatedAt: 'desc' }, take: 200, include: { user: { select: { id: true, name: true, email: true, role: { select: { key: true } } } } } });
+      return ok(wallets.map((wallet) => ({ userId: wallet.userId, balanceMinor: wallet.balanceMinor.toString(), balanceUsd: Number(wallet.balanceUsd), updatedAt: wallet.updatedAt, user: wallet.user })));
+    }
+    case 'withdrawals': {
+      const status = new URL(_request.url).searchParams.get('status');
+      const rows = await prisma.walletWithdrawal.findMany({ where: status ? { status: status as never } : {}, orderBy: { createdAt: 'desc' }, take: 200, include: { user: { select: { id: true, name: true, email: true } } } });
+      return ok(rows.map((row) => ({ ...row, amountMinor: row.amountMinor.toString(), payoutDetailsEncrypted: undefined })));
+    }
+    case 'webhooks':
+      return ok(await prisma.webhook.findMany({ orderBy: { createdAt: 'desc' }, take: 100 }));
+    case 'audit-logs':
+      return ok(await prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 150, include: { user: { select: { id: true, name: true, email: true } } } }));
+    case 'api-logs':
+      return ok(await prisma.apiLog.findMany({ orderBy: { createdAt: 'desc' }, take: 150 }));
+    case 'jobs': {
+      const status = new URL(_request.url).searchParams.get('status');
+      return ok(await prisma.backgroundJob.findMany({ where: status ? { status: status as never } : {}, orderBy: { createdAt: 'desc' }, take: 100 }));
+    }
+    case 'reseller-keys':
+      return ok(await prisma.resellerApiKey.findMany({ orderBy: { createdAt: 'desc' }, select: { id: true, resellerId: true, label: true, keyPrefix: true, isActive: true, scopes: true, requestCount: true, lastUsedAt: true, createdAt: true, revokedAt: true, reseller: { select: { id: true, companyName: true, user: { select: { email: true } } } } } }));
+    case 'reports': {
+      const now = new Date();
+      const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11, 1));
+      const [successPayments, ordersByStatus, servicesByStatus, resellers, walletTotals, affiliateTotals, topProducts] = await Promise.all([
+        prisma.payment.findMany({ where: { status: 'SUCCESS', verifiedAt: { gte: since } }, select: { gateway: true, settlementCurrency: true, settlementAmount: true, baseCurrencyAmount: true, verifiedAt: true } }),
+        prisma.order.groupBy({ by: ['status'], _count: { _all: true }, where: { createdAt: { gte: since } } }),
+        prisma.hostingService.groupBy({ by: ['status'], _count: { _all: true } }),
+        prisma.reseller.count({ where: { status: 'ACTIVE' } }),
+        prisma.wallet.aggregate({ _sum: { balanceMinor: true } }),
+        prisma.commission.aggregate({ _sum: { amountUsd: true } }),
+        prisma.orderItem.groupBy({ by: ['productSlug', 'productName'], _count: { _all: true }, _sum: { basePriceUsd: true }, orderBy: { _sum: { basePriceUsd: 'desc' } }, take: 10 }),
+      ]);
+      const byGateway: Record<string, { count: number; usd: number }> = {};
+      const byCurrency: Record<string, { count: number; amount: number }> = {};
+      const monthly: Record<string, { month: string; usd: number; count: number }> = {};
+      for (const payment of successPayments) {
+        const usd = Number(payment.baseCurrencyAmount);
+        byGateway[payment.gateway] = byGateway[payment.gateway] ?? { count: 0, usd: 0 };
+        byGateway[payment.gateway].count += 1;
+        byGateway[payment.gateway].usd = Math.round((byGateway[payment.gateway].usd + usd) * 100) / 100;
+        byCurrency[payment.settlementCurrency] = byCurrency[payment.settlementCurrency] ?? { count: 0, amount: 0 };
+        byCurrency[payment.settlementCurrency].count += 1;
+        byCurrency[payment.settlementCurrency].amount = Math.round((byCurrency[payment.settlementCurrency].amount + Number(payment.settlementAmount)) * 100) / 100;
+        const month = (payment.verifiedAt ?? now).toISOString().slice(0, 7);
+        monthly[month] = monthly[month] ?? { month, usd: 0, count: 0 };
+        monthly[month].usd = Math.round((monthly[month].usd + usd) * 100) / 100;
+        monthly[month].count += 1;
+      }
+      const grossUsd = Math.round(successPayments.reduce((sum, payment) => sum + Number(payment.baseCurrencyAmount), 0) * 100) / 100;
+      return ok({
+        generatedAt: now.toISOString(),
+        currency: 'USD',
+        revenue: { grossUsd, payments: successPayments.length, byGateway, byCurrency, monthly: Object.values(monthly).sort((a, b) => a.month.localeCompare(b.month)), providerFees: 'not tracked' },
+        orders: ordersByStatus.map((row) => ({ status: row.status, count: row._count._all })),
+        services: servicesByStatus.map((row) => ({ status: row.status, count: row._count._all })),
+        activeResellers: resellers,
+        walletLiabilityMinor: (walletTotals._sum.balanceMinor ?? 0n).toString(),
+        walletLiabilityUsd: Number(walletTotals._sum.balanceMinor ?? 0n) / 100,
+        affiliateCommissionsUsd: Number(affiliateTotals._sum.amountUsd ?? 0),
+        topProducts: topProducts.map((row) => ({ slug: row.productSlug, name: row.productName, orders: row._count._all, baseUsd: Number(row._sum.basePriceUsd ?? 0) })),
+      });
+    }
     default:
       return fail('Unknown admin resource.', 404);
   }
@@ -198,23 +344,82 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
     if (seg === 'wallets' && id && action === 'adjust') {
       const parsed = z.object({ amountUsd: z.number().min(-100000).max(100000).refine((value) => value !== 0, 'Amount cannot be zero.'), description: z.string().trim().min(3).max(200) }).safeParse(body);
       if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the adjustment values.', 422);
+      const target = await prisma.user.findUnique({ where: { id } });
+      if (!target) return fail('Customer not found.', 404);
       const amount = Math.round(parsed.data.amountUsd * 100) / 100;
-      const result = await prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM "Wallet" WHERE "userId" = ${id} FOR UPDATE`;
-        const wallet = await tx.wallet.upsert({ where: { userId: id }, create: { userId: id }, update: {} });
-        const next = Math.round((Number(wallet.balanceUsd) + amount) * 100) / 100;
-        if (next < 0) throw new Error('INSUFFICIENT');
-        const updated = await tx.wallet.update({ where: { id: wallet.id }, data: { balanceUsd: next } });
-        await tx.walletTransaction.create({ data: { walletId: wallet.id, userId: id, type: 'ADJUSTMENT', amountUsd: Math.abs(amount), balanceAfterUsd: updated.balanceUsd, description: parsed.data.description, createdById: user.id } });
-        return Number(updated.balanceUsd);
-      }).catch((error) => {
-        if (error instanceof Error && error.message === 'INSUFFICIENT') return null;
+      let movement;
+      try {
+        movement = await adminAdjustWallet({ userId: id, amountUsd: amount, description: parsed.data.description, adminId: user.id });
+      } catch (error) {
+        if (error instanceof WalletError && error.status === 402) return fail('This adjustment would make the wallet balance negative.', 409);
         throw error;
-      });
-      if (result === null) return fail('This adjustment would make the wallet balance negative.', 409);
+      }
+      if (movement.duplicate) return fail('Duplicate adjustment reference.', 409);
+      const balanceUsd = Number(movement.balanceMinor) / 100;
       await notify(id, { title: 'Wallet adjusted', body: `An administrator ${amount > 0 ? 'credited' : 'debited'} $${Math.abs(amount).toFixed(2)}: ${parsed.data.description}`, type: amount > 0 ? 'SUCCESS' : 'WARNING', link: '/dashboard/wallet' });
-      await audit({ userId: user.id, action: 'wallet.adjusted', entity: 'Wallet', entityId: id, metadata: { amountUsd: amount, description: parsed.data.description }, ip });
-      return ok({ balanceUsd: result });
+      await audit({ userId: user.id, action: 'wallet.adjusted', entity: 'Wallet', entityId: id, metadata: { amountUsd: amount, description: parsed.data.description, txRef: movement.transaction.txRef }, ip });
+      return ok({ balanceUsd, balanceMinor: movement.balanceMinor.toString(), transactionId: movement.transaction.id });
+    }
+    /* ----------------------------- Withdrawals ----------------------------- */
+    if (seg === 'withdrawals' && id && ['approve', 'reject', 'mark-paid'].includes(action ?? '')) {
+      const parsed = z.object({ adminNote: z.string().trim().max(300).optional().nullable() }).safeParse(body ?? {});
+      const result = await processWithdrawal({ withdrawalId: id, action: action as 'approve' | 'reject' | 'mark-paid', adminId: user.id, adminNote: parsed.success ? parsed.data.adminNote : null });
+      const target = await prisma.walletWithdrawal.findUnique({ where: { id }, select: { userId: true, amountUsd: true, status: true } });
+      if (target) await notify(target.userId, { title: `Withdrawal ${target.status.toLowerCase()}`, body: `Your withdrawal of $${Number(target.amountUsd).toFixed(2)} is now ${target.status.toLowerCase()}.`, type: target.status === 'REJECTED' ? 'WARNING' : 'SUCCESS', link: '/dashboard/wallet' });
+      await audit({ userId: user.id, action: `withdrawal.${action}`, entity: 'WalletWithdrawal', entityId: id, metadata: { adminNote: parsed.success ? parsed.data.adminNote ?? null : null }, ip });
+      return ok(result);
+    }
+    /* ------------------------------ Jobs / logs ----------------------------- */
+    if (seg === 'jobs' && id && action === 'retry') {
+      const job = await retryJob(id);
+      const result = await runJobs({ limit: 1 }).catch(() => null);
+      await audit({ userId: user.id, action: 'job.retried', entity: 'BackgroundJob', entityId: id, metadata: { type: job.type, result }, ip });
+      return ok({ job, result });
+    }
+    if (seg === 'webhooks' && id && action === 'retry') {
+      const webhook = await prisma.webhook.findUnique({ where: { id } });
+      if (!webhook) return fail('Webhook not found.', 404);
+      if (webhook.provider !== 'famgateway') return fail('Only FamGateway webhooks can be re-verified server-side. NOWPayments webhooks settle only when the provider re-sends a signed IPN.', 422);
+      const result = await retryFailedWebhooks();
+      await audit({ userId: user.id, action: 'webhook.retry', entity: 'Webhook', entityId: id, metadata: result, ip });
+      return ok(result);
+    }
+    if (seg === 'payments' && id && action === 'reconcile') {
+      const payment = await prisma.payment.findUnique({ where: { id } });
+      if (!payment) return fail('Payment not found.', 404);
+      if (payment.gateway !== 'famgateway') return fail('Only FamGateway pending payments can be reconciled server-side. Crypto payments settle on verified IPN only.', 422);
+      const result = await reconcileFamPayments(payment.orderId);
+      await audit({ userId: user.id, action: 'payment.reconciled', entity: 'Payment', entityId: id, metadata: result, ip });
+      return ok(result);
+    }
+    if (seg === 'services' && id && action === 'reinstall') {
+      const service = await prisma.hostingService.findUnique({ where: { id }, include: { pterodactylMapping: true } });
+      if (!service) return fail('Service not found.', 404);
+      if (!service.pterodactylMapping) return fail('Reinstall is only supported for Pterodactyl services.', 409);
+      const { reinstallService } = await import('@/lib/provisioning/pterodactyl');
+      await reinstallService(id, { via: 'admin' });
+      await audit({ userId: user.id, action: 'service.reinstall_requested', entity: 'HostingService', entityId: id, ip });
+      return ok({ requested: true });
+    }
+    if (seg === 'services' && id && action === 'sync') {
+      const { syncServiceFromPanel } = await import('@/lib/provisioning/pterodactyl');
+      const result = await syncServiceFromPanel(id);
+      await audit({ userId: user.id, action: 'service.synced', entity: 'HostingService', entityId: id, metadata: result, ip });
+      return ok(result);
+    }
+    if (seg === 'reseller-keys' && id && action === 'revoke') {
+      const key = await prisma.resellerApiKey.findUnique({ where: { id } });
+      if (!key) return fail('API key not found.', 404);
+      await prisma.resellerApiKey.update({ where: { id }, data: { isActive: false, revokedAt: new Date() } });
+      await audit({ userId: user.id, action: 'reseller.api_key_revoked_by_admin', entity: 'ResellerApiKey', entityId: id, ip });
+      return ok({ revoked: true });
+    }
+    if (seg === 'cron' && id && action === 'run') {
+      const { ensurePeriodicJobs } = await import('@/lib/jobs');
+      const created = await ensurePeriodicJobs();
+      const result = await runJobs({ limit: 10 });
+      await audit({ userId: user.id, action: 'cron.manual_run', metadata: { created, result }, ip });
+      return ok({ created, result });
     }
     /* -------------------------------- Coupons ------------------------------ */
     if (seg === 'coupons' && path.length === 1) {
@@ -277,6 +482,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
     }
     return fail('Unknown admin action.', 404);
   } catch (error) {
+    if (error instanceof WalletError) return fail(error.message, error.status);
     if (error instanceof ProvisioningError) return fail(error.message, 409);
     if (error instanceof PterodactylError) return fail(error.message, error.status && error.status >= 400 && error.status < 600 ? error.status : 502);
     console.error('[admin:api]', seg, id, action, error);
@@ -369,24 +575,30 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ p
       const amount = Math.round(parsed.data.amountUsd * 100) / 100;
       const reseller = await prisma.reseller.findUnique({ where: { id } });
       if (!reseller) return fail('Reseller not found.', 404);
-      const result = await prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM "Reseller" WHERE id = ${id} FOR UPDATE`;
-        const fresh = await tx.reseller.findUnique({ where: { id } });
-        if (!fresh) throw new Error('NOT_FOUND');
-        const next = Math.round((Number(fresh.walletBalanceUsd) + amount) * 100) / 100;
-        if (next < 0) throw new Error('INSUFFICIENT');
-        await tx.reseller.update({ where: { id }, data: { walletBalanceUsd: next } });
-        const wallet = await tx.wallet.upsert({ where: { userId: fresh.userId }, create: { userId: fresh.userId }, update: {} });
-        await tx.walletTransaction.create({ data: { walletId: wallet.id, userId: fresh.userId, type: 'RESELLER_DEPOSIT', amountUsd: Math.abs(amount), balanceAfterUsd: wallet.balanceUsd, description: `Reseller wallet ${amount > 0 ? 'deposit' : 'debit'}: ${parsed.data.description}`, reference: 'reseller-wallet', createdById: user.id } });
-        return next;
-      }).catch((error) => {
-        if (error instanceof Error && error.message === 'INSUFFICIENT') return null;
-        throw error;
-      });
+      const { postResellerMovement, ResellerWalletError } = await import('@/lib/reseller');
+      const { usdToMinor: toMinor } = await import('@/lib/wallet');
+      let result: bigint | null;
+      try {
+        result = await prisma.$transaction(async (tx) => {
+          const movement = await postResellerMovement(tx, {
+            resellerId: id as string,
+            amountMinor: toMinor(Math.abs(amount)),
+            direction: amount > 0 ? 'CREDIT' : 'DEBIT',
+            type: amount > 0 ? 'DEPOSIT' : 'DEBIT',
+            description: `Admin reseller wallet ${amount > 0 ? 'deposit' : 'debit'}: ${parsed.data.description}`,
+            txRef: `reseller-admin:${user.id}:${Date.now()}:${Math.random().toString(36).slice(2, 10)}`,
+            createdById: user.id,
+          });
+          return movement.balanceMinor;
+        });
+      } catch (error) {
+        if (error instanceof ResellerWalletError && error.status === 402) result = null;
+        else throw error;
+      }
       if (result === null) return fail('This debit would make the reseller wallet negative.', 409);
       await notify(reseller.userId, { title: 'Reseller wallet adjusted', body: `An administrator ${amount > 0 ? 'credited' : 'debited'} $${Math.abs(amount).toFixed(2)}: ${parsed.data.description}`, type: amount > 0 ? 'SUCCESS' : 'WARNING', link: '/reseller/dashboard' });
       await audit({ userId: user.id, action: 'reseller.wallet_adjusted', entity: 'Reseller', entityId: id, metadata: { amountUsd: amount }, ip });
-      return ok({ walletBalanceUsd: result });
+      return ok({ walletBalanceUsd: Number(result) / 100, walletBalanceMinor: result.toString() });
     }
     if (seg === 'currency' && id === 'settings') {
       const parsed = z.object({ marginPercent: z.number().min(0).max(100).optional(), autoSync: z.boolean().optional() }).safeParse(body);
@@ -422,10 +634,22 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ p
         invoiceFooter: z.string().trim().max(500).optional().nullable(),
         checkoutNotice: z.string().trim().max(500).optional().nullable(),
         testimonials: z.array(z.object({ name: z.string().trim().min(1).max(80), role: z.string().trim().max(80).optional(), quote: z.string().trim().min(5).max(600), rating: z.number().int().min(1).max(5).optional() })).max(24).optional(),
+        walletTransfersEnabled: z.boolean().optional(),
+        walletWithdrawalsEnabled: z.boolean().optional(),
+        minWithdrawalUsd: z.number().min(1).max(100000).optional(),
+        autoRenewEnabled: z.boolean().optional(),
+        graceDays: z.number().int().min(0).max(30).optional(),
       }).safeParse(body);
       if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the settings form.', 422);
+      const settingsKeyMap: Record<string, string> = {
+        walletTransfersEnabled: 'wallet.transfersEnabled',
+        walletWithdrawalsEnabled: 'wallet.withdrawalsEnabled',
+        minWithdrawalUsd: 'wallet.minWithdrawalUsd',
+        autoRenewEnabled: 'renewals.autoRenewEnabled',
+        graceDays: 'renewals.graceDays',
+      };
       for (const [key, value] of Object.entries(parsed.data)) {
-        if (value !== undefined) await setSetting(key, value);
+        if (value !== undefined) await setSetting(settingsKeyMap[key] ?? key, value);
       }
       await audit({ userId: user.id, action: 'settings.updated', entity: 'Settings', metadata: { keys: Object.keys(parsed.data) }, ip });
       return ok({ saved: true });
@@ -502,11 +726,13 @@ const productSchema = z.object({
   isFeatured: z.boolean().optional(),
   sortOrder: z.number().int().min(0).max(10000).optional(),
   stock: z.number().int().min(0).max(1_000_000).nullable().optional(),
+  supportedCycles: z.array(z.enum(['HOURLY', 'DAILY', 'MONTHLY', 'QUARTERLY', 'SEMIANNUAL', 'ANNUAL'])).min(1).max(6).optional(),
+  billingDiscounts: z.record(z.number().min(0).max(90)).optional(),
 });
 
 function buildProductData(input: z.infer<typeof productSchema> | Partial<z.infer<typeof productSchema>>) {
   const data: Record<string, unknown> = {};
-  const direct = ['slug', 'name', 'category', 'tagline', 'description', 'basePriceUsd', 'setupFeeUsd', 'fulfillment', 'supplierId', 'supplierProductId', 'supplierCostUsd', 'pterodactylPanelId', 'pterodactylLocationId', 'pterodactylNestId', 'eggId', 'locations', 'operatingSystems', 'features', 'isActive', 'isFeatured', 'sortOrder', 'stock'] as const;
+  const direct = ['slug', 'name', 'category', 'tagline', 'description', 'basePriceUsd', 'setupFeeUsd', 'fulfillment', 'supplierId', 'supplierProductId', 'supplierCostUsd', 'pterodactylPanelId', 'pterodactylLocationId', 'pterodactylNestId', 'eggId', 'locations', 'operatingSystems', 'features', 'isActive', 'isFeatured', 'sortOrder', 'stock', 'supportedCycles', 'billingDiscounts'] as const;
   for (const key of direct) {
     if (input[key] !== undefined) data[key] = input[key] === '' ? null : input[key];
   }
@@ -560,10 +786,19 @@ async function refundOrderToWallet(orderId: string, adminId: string, adminEmail:
     if (!['PAID', 'PROVISIONING', 'ACTIVE', 'SUSPENDED', 'EXPIRED', 'PROVISIONING_FAILED'].includes(order.status)) throw new Error('Only paid orders can be refunded.');
     const amountUsd = Number(order.baseTotalUsd);
     if (amountUsd <= 0) throw new Error('This order has no refundable amount.');
-    await tx.$queryRaw`SELECT id FROM "Wallet" WHERE "userId" = ${order.userId} FOR UPDATE`;
-    const wallet = await tx.wallet.upsert({ where: { userId: order.userId }, create: { userId: order.userId }, update: {} });
-    const updated = await tx.wallet.update({ where: { id: wallet.id }, data: { balanceUsd: { increment: amountUsd } } });
-    await tx.walletTransaction.create({ data: { walletId: wallet.id, userId: order.userId, type: 'REFUND', amountUsd, balanceAfterUsd: updated.balanceUsd, description: `Refund for order ${order.orderNumber} (processed by ${adminEmail})`, reference: order.orderNumber, createdById: adminId } });
+    await postWalletMovement({
+      userId: order.userId,
+      amountMinor: usdToMinor(order.baseTotalUsd),
+      direction: 'CREDIT',
+      type: 'REFUND',
+      description: `Refund for order ${order.orderNumber} (processed by ${adminEmail})`,
+      txRef: `refund:${orderId}`,
+      counterAccount: 'REFUND_EXPENSE',
+      reference: order.orderNumber,
+      createdById: adminId,
+      metadata: { orderId, orderNumber: order.orderNumber },
+      db: tx,
+    });
     await tx.order.update({ where: { id: orderId }, data: { status: 'REFUNDED' } });
     await tx.payment.updateMany({ where: { orderId, status: 'SUCCESS' }, data: { status: 'REFUNDED', failureReason: 'Refunded to wallet by administrator.' } });
     await tx.invoice.updateMany({ where: { orderId }, data: { status: 'REFUNDED' } });
