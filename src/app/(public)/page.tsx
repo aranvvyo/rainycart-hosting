@@ -17,6 +17,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { HeroArt } from '@/components/home/hero-art';
+import { LiveGlobe } from '@/components/home/live-globe';
 import { FeaturedPlans } from '@/components/featured-plans';
 import { Stagger, CountUp } from '@/components/motion';
 import { CategoryIcon } from '@/components/category-icon';
@@ -286,28 +287,7 @@ export default async function HomePage() {
               <div className="pointer-events-none absolute inset-0 grid-pattern opacity-50" aria-hidden="true" />
               <div className="pointer-events-none absolute left-1/2 top-1/2 h-[320px] w-[320px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand/15 blur-[80px]" aria-hidden="true" />
               <div className="relative mx-auto aspect-square w-full max-w-[420px]">
-                <div className="absolute inset-[8%] rounded-full border border-line" />
-                <div className="absolute inset-[22%] rounded-full border border-dashed border-brand/30" />
-                <div className="absolute inset-[36%] rounded-full border border-line" />
-                <div className="absolute left-1/2 top-1/2 h-[62%] w-[30%] -translate-x-1/2 -translate-y-1/2 rounded-[50%] border border-line" />
-                <div className="absolute left-1/2 top-1/2 h-px w-[84%] -translate-x-1/2 -translate-y-1/2 bg-line" />
-                <div className="absolute left-1/2 top-1/2 h-[84%] w-px -translate-x-1/2 -translate-y-1/2 bg-line" />
-                <div className="absolute left-1/2 top-1/2 flex h-20 w-20 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-3xl border border-brand/40 bg-surface text-brand shadow-glow">
-                  <Globe2 className="h-9 w-9" strokeWidth={1.6} />
-                </div>
-                {[
-                  { code: 'BOM', left: '66%', top: '57%', color: 'bg-brand' },
-                  { code: 'SIN', left: '76%', top: '66%', color: 'bg-info' },
-                  { code: 'FRA', left: '47%', top: '33%', color: 'bg-warning' },
-                  { code: 'LHR', left: '42%', top: '28%', color: 'bg-brand' },
-                  { code: 'NYC', left: '22%', top: '38%', color: 'bg-danger' },
-                  { code: 'DFW', left: '16%', top: '46%', color: 'bg-danger' },
-                ].map((pin) => (
-                  <div key={pin.code} className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: pin.left, top: pin.top }}>
-                    <span className={`block h-2.5 w-2.5 rounded-full ${pin.color} ring-4 ring-brand/15`} />
-                    <span className="mt-1.5 block rounded-md border border-line bg-surface px-1.5 py-0.5 font-mono text-[9px] font-bold text-ink shadow-soft">{pin.code}</span>
-                  </div>
-                ))}
+                <LiveGlobe locations={summary.locations} />
               </div>
               <div className="relative mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-5 text-xs text-muted">
                 <span className="inline-flex items-center gap-1.5"><Globe2 className="h-3.5 w-3.5 text-brand" /> {summary.locationCount} production regions</span>
