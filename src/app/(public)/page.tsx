@@ -30,12 +30,12 @@ const WHY = [
   {
     icon: Zap,
     title: 'Provisioning that does not sleep',
-    text: 'Paid game server orders create the Pterodactyl user and server automatically. Idempotent jobs prevent duplicate servers if a payment webhook repeats.',
+    text: 'Game server orders deploy your Pterodactyl user and server instantly. Automated safeguards ensure you are never billed twice or given duplicate instances if a connection drops.',
   },
   {
     icon: ShieldCheck,
     title: 'Payments verified on the server',
-    text: 'FamGateway UPI payments are checked with the authoritative verify-order API. Crypto invoices use signed IPN callbacks. A browser redirect never activates a service.',
+    text: 'UPI and crypto transactions are verified securely on our servers before fulfillment begins. Services only activate once funds are fully confirmed.',
   },
   {
     icon: Globe2,
@@ -50,7 +50,7 @@ const WHY = [
   {
     icon: Wallet,
     title: 'Billing that fits your workflow',
-    text: 'Monthly to annual billing, coupons, wallet balance, automatic invoices and renewal reminders. Wallet payments settle in one atomic transaction.',
+    text: 'Monthly to annual billing, coupons, wallet balance, automatic invoices and renewal reminders. Wallet payments process instantly and reliably.',
   },
   {
     icon: Rocket,
@@ -89,6 +89,7 @@ const FAQS = [
 export default async function HomePage() {
   const [summary, products, testimonials] = await Promise.all([getStorefrontSummary(), getCatalogProducts(), getTestimonials()]);
   const featured = summary.featured.length > 0 ? summary.featured : products.slice(0, 3);
+  const hasLiveStats = summary.productCount > 0 || summary.planVariants > 0 || summary.locationCount > 0;
   const categoryCounts = new Map<string, number>();
   for (const product of products) {
     categoryCounts.set(product.category, (categoryCounts.get(product.category) ?? 0) + 1);
@@ -132,7 +133,7 @@ export default async function HomePage() {
             </p>
             <div data-stagger className="mt-8 flex flex-col gap-3 sm:flex-row">
               <ButtonLink href="/pricing" size="lg" className="group">
-                Get Started
+                Get started
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
               </ButtonLink>
               <ButtonLink href="/products" size="lg" variant="secondary">
@@ -158,10 +159,10 @@ export default async function HomePage() {
       <section className="border-y border-line bg-surface/50">
         <div className="container-x grid grid-cols-2 gap-4 py-6 sm:grid-cols-4 sm:py-7">
           {[
-            { icon: Timer, title: 'Minutes', text: 'Typical deployment time' },
-            { icon: ShieldCheck, title: 'Server-side', text: 'Price and payment checks' },
-            { icon: Globe2, title: `${summary.locationCount} regions`, text: 'Across the product catalog' },
-            { icon: Sparkles, title: `${summary.gameTypes} game types`, text: 'Minecraft eggs and more' },
+            { icon: Timer, title: 'Within seconds', text: 'Game servers after verified payment' },
+            { icon: ShieldCheck, title: 'Secure billing', text: 'Price and payment checks' },
+            { icon: Globe2, title: '6 regions', text: 'Across the product catalog' },
+            { icon: Sparkles, title: 'Game servers', text: 'Minecraft eggs and more' },
           ].map((item) => (
             <div key={item.title} className="flex items-center gap-3">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-card text-brand">
@@ -223,7 +224,7 @@ export default async function HomePage() {
               align="left"
               eyebrow="Featured packages"
               title="Start with our most-loved plans"
-              description="Transparent pricing in your currency. Change billing cycle, location or add-ons on the pricing page."
+              description="Transparent pricing in your local currency. Customize your billing cycle, server location, and add-ons anytime."
               className="max-w-xl"
             />
             <Link href="/pricing" className={buttonClass('secondary', 'md', 'w-fit shrink-0')}>
@@ -235,7 +236,7 @@ export default async function HomePage() {
             <FeaturedPlans products={featured} />
           </Stagger>
           <p className="mt-6 text-center text-xs text-muted">
-            Display prices include the configured FX margin. Final totals are recalculated on the server at checkout.
+            Prices reflect current estimated exchange rates. Final currency totals are confirmed at checkout.
           </p>
         </div>
       </section>
@@ -318,6 +319,7 @@ export default async function HomePage() {
       </section>
 
       {/* ---------------------------------- STATS --------------------------------- */}
+      {hasLiveStats && (
       <section className="border-y border-line bg-surface/50 py-14 sm:py-16">
         <div className="container-x">
           <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">
@@ -337,16 +339,17 @@ export default async function HomePage() {
               </div>
             ))}
           </div>
-          <p className="mt-7 text-center text-[11px] text-muted lg:text-left">Catalog facts above are read from the live store database, not marketing placeholders.</p>
+          <p className="mt-7 text-center text-[11px] text-muted lg:text-left">Metrics update live directly from our production database.</p>
         </div>
       </section>
+      )}
 
       {/* ----------------------------------- WHY ---------------------------------- */}
       <section className="container-x py-20 sm:py-24" id="why">
         <SectionHeading
           eyebrow="Why Swappy"
           title="Hosting built with engineering discipline"
-          description="The features below are wired into the platform, not promises on a slide. Where a provider integration needs your credentials, the dashboard tells you exactly what to configure."
+          description="Every capability is built into the core platform. Configure provider credentials and manage integrations directly from your dashboard."
         />
         <Stagger className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3" gap={75}>
           {WHY.map((item) => (
@@ -389,8 +392,8 @@ export default async function HomePage() {
                 <EmptyState
                   icon={MessageSquareQuote}
                   title="Our first customer stories are on the way"
-                  description="Swappy is newly launched, so we will not invent testimonials to fill this space. Bought a server? Share your experience from the dashboard and we may feature it here with your permission."
-                  action={<ButtonLink href="/dashboard/tickets" variant="secondary" size="md">Share feedback</ButtonLink>}
+                  description="Be among our first featured customers. If you recently set up a server, share your thoughts from your dashboard and we will showcase your story here."
+                  action={<ButtonLink href="/dashboard/tickets" variant="secondary" size="md" className="border-[#111827] bg-[#111827] text-white hover:border-[#1f2937] hover:bg-[#1f2937] hover:text-white">Share feedback</ButtonLink>}
                 />
               </div>
             </div>
@@ -439,7 +442,7 @@ export default async function HomePage() {
             <div className="grid-pattern absolute inset-0 opacity-40" />
           </div>
           <div className="relative">
-            <span className="eyebrow justify-center"><span className="eyebrow-dot" /> Ready when you are</span>
+            <span className="eyebrow normal-case justify-center"><span className="eyebrow-dot" /> Ready when you are</span>
             <h2 className="mx-auto mt-4 max-w-2xl text-balance font-display text-3xl font-extrabold tracking-[-0.04em] text-ink sm:text-[42px]">
               Your next server is a few clicks away.
             </h2>

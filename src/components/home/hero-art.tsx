@@ -68,7 +68,7 @@ export function HeroArt() {
   }, []);
 
   return (
-    <div ref={ref} className="relative mx-auto w-full max-w-[560px]" aria-label="Illustration of the Swappy hosting control plane" role="img">
+    <div ref={ref} className="relative mx-auto w-full max-w-[560px]" aria-hidden="true">
       {/* soft glow */}
       <div className="pointer-events-none absolute inset-0 -z-10" aria-hidden="true">
         <div className="absolute left-1/2 top-1/2 h-[420px] w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand/20 blur-[100px]" />

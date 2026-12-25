@@ -61,8 +61,8 @@ export function Footer() {
               <span className="rounded-lg border border-line bg-card px-2.5 py-1.5">Wallet</span>
               <span className="rounded-lg border border-line bg-card px-2.5 py-1.5">USD · EUR · INR · PKR · BDT</span>
             </div>
-            <a href="mailto:support@rainycart.host" className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-muted transition hover:text-ink">
-              <Mail className="h-4 w-4" /> support@rainycart.host
+            <a href="mailto:support@swappy.host" className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-muted transition hover:text-ink">
+              <Mail className="h-4 w-4" /> support@swappy.host
             </a>
           </div>
           <div className="grid grid-cols-2 gap-8 sm:grid-cols-4">
