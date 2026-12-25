@@ -52,7 +52,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
         <div className="flex flex-col gap-5 border-b border-line p-6 sm:flex-row sm:items-start sm:justify-between sm:p-8">
           <div>
             <div className="eyebrow mb-3"><span className="eyebrow-dot" /> Invoice</div>
-            <h1 className="font-display text-2xl font-extrabold tracking-[-0.035em] text-ink">RainyCart Hosting</h1>
+            <h1 className="font-display text-2xl font-extrabold tracking-[-0.035em] text-ink">Swappy Hosting</h1>
             <p className="mt-1.5 text-xs leading-relaxed text-muted">Premium VPS, RDP and game server infrastructure.<br />Billing support: billing@rainycart.host</p>
           </div>
           <div className="sm:text-right">

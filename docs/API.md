@@ -1,6 +1,6 @@
-# RainyCart Hosting — Backend API Reference
+# Swappy Hosting — Backend API Reference
 
-Base URL: `APP_URL` (for example `https://rainycart.host`). All JSON responses use the envelope:
+Base URL: `APP_URL` (for example `https://your-domain.example`). All JSON responses use the envelope:
 
 ```json
 { "ok": true, "data": { ... } }

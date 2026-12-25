@@ -70,7 +70,7 @@ export function verifyTotp(secret: string, token: string, atMs = Date.now()): bo
 }
 
 export function otpauthUrl(email: string, secret: string): string {
-  const issuer = 'RainyCart Hosting';
+  const issuer = 'Swappy Hosting';
   const label = encodeURIComponent(`${issuer}:${email}`);
   return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
 }

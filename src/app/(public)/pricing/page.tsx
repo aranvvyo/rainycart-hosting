@@ -9,7 +9,7 @@ import { getTaxPercent } from '@/lib/settings';
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
   title: 'Pricing & Plans',
-  description: 'Compare RainyCart VPS, RDP, dedicated and game server plans. Switch currencies, billing cycles, locations and add-ons.',
+  description: 'Compare Swappy VPS, RDP, dedicated and game server plans. Switch currencies, billing cycles, locations and add-ons.',
 };
 
 export default async function PricingPage({

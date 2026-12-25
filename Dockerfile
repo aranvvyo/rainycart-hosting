@@ -1,4 +1,4 @@
-# RainyCart Hosting — production image
+# Swappy Hosting — production image
 FROM node:22-alpine AS base
 RUN apk add --no-cache openssl libc6-compat
 WORKDIR /app

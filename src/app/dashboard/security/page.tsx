@@ -33,7 +33,7 @@ export default async function SecurityPage() {
         <PasswordForm />
         <SessionsManager sessions={rows} />
         <div className="rounded-2xl border border-line bg-card px-4 py-3.5 text-xs leading-relaxed text-muted shadow-soft">
-          RainyCart staff never ask for your password or 2FA code. Payment provider keys, Pterodactyl Application API keys and supplier credentials are stored encrypted on the server and are never sent to your browser.
+          Swappy staff never ask for your password or 2FA code. Payment provider keys, Pterodactyl Application API keys and supplier credentials are stored encrypted on the server and are never sent to your browser.
         </div>
       </div>
     </div>

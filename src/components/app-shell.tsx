@@ -131,7 +131,7 @@ export function AppShell({
     <div className="flex h-full flex-col">
       <div className={cn('flex h-[68px] shrink-0 items-center border-b border-line px-4', collapsed && !mobile ? 'justify-center px-2' : 'justify-between')}>
         {collapsed && !mobile ? (
-          <Link href={brandHref} aria-label="RainyCart dashboard home"><LogoMark /></Link>
+          <Link href={brandHref} aria-label="Swappy dashboard home"><LogoMark /></Link>
         ) : (
           <Logo href={brandHref} />
         )}

@@ -314,7 +314,7 @@ async function checkNowPayments(): Promise<DiagnosticTargetResult> {
 }
 
 function senderAddress(): string {
-  const from = process.env.EMAIL_FROM?.trim() || 'RainyCart Hosting <noreply@rainycart.host>';
+  const from = process.env.EMAIL_FROM?.trim() || 'Swappy Hosting <noreply@rainycart.host>';
   const match = from.match(/<([^>]+)>/);
   return (match ? match[1] : from).trim();
 }

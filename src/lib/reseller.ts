@@ -160,7 +160,7 @@ export async function placeResellerOrder(reseller: Reseller, input: ResellerOrde
     if (existingByKey.userId !== reseller.userId) throw new ResellerOrderError('Idempotency key is already in use.', 409);
     return { order: existingByKey, alreadyProcessed: true, wholesaleDiscountPercent: Number(reseller.wholesaleDiscountPercent) };
   }
-  if (monthlyOrders >= reseller.monthlyOrderLimit) throw new ResellerOrderError(`Monthly order limit reached (${reseller.monthlyOrderLimit}). Contact RainyCart to raise your limit.`, 429);
+  if (monthlyOrders >= reseller.monthlyOrderLimit) throw new ResellerOrderError(`Monthly order limit reached (${reseller.monthlyOrderLimit}). Contact Swappy to raise your limit.`, 429);
 
   let retailQuoteUsd: number | null = null;
   try {

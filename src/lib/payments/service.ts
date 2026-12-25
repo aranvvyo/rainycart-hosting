@@ -191,7 +191,7 @@ export async function startPayment(
       invoice = await createNowInvoice(config.apiKey, {
         priceAmountUsd: Number(order.baseTotalUsd),
         orderId: order.orderNumber,
-        description: `RainyCart order ${order.orderNumber}`,
+        description: `Swappy order ${order.orderNumber}`,
         ipnCallbackUrl: `${appUrl()}/api/webhooks/nowpayments`,
         successUrl: `${appUrl()}/checkout/success?order=${order.id}`,
         cancelUrl: `${appUrl()}/checkout?product=${encodeURIComponent(order.items[0]?.productSlug ?? '')}&cancelled=1`,

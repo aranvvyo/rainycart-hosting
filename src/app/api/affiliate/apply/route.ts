@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 function makeCode(name: string): string {
-  const base = name.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6) || 'RAINY';
+  const base = name.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6) || 'SWAP';
   const bytes = crypto.randomBytes(4);
   let suffix = '';
   for (let i = 0; i < 4; i += 1) suffix += ALPHABET[bytes[i] % ALPHABET.length];

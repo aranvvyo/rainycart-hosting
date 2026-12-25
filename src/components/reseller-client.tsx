@@ -22,7 +22,7 @@ export function ResellerApplyForm({ signedIn, emailVerified }: { signedIn: boole
     return (
       <div className="rounded-2xl border border-line bg-card p-5 sm:p-6">
         <h2 className="font-display text-base font-bold text-ink">Sign in to apply</h2>
-        <p className="mt-1.5 text-xs leading-relaxed text-muted">Reseller applications are linked to your RainyCart account. Sign in or create a free account, verify your email, then submit your application here.</p>
+        <p className="mt-1.5 text-xs leading-relaxed text-muted">Reseller applications are linked to your Swappy account. Sign in or create a free account, verify your email, then submit your application here.</p>
         <div className="mt-4 flex flex-wrap gap-2">
           <Link href="/register?next=/reseller" className="inline-flex h-10 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-bold text-brand-ink transition hover:bg-brand-strong">Create account</Link>
           <Link href="/login?next=/reseller" className="inline-flex h-10 items-center gap-2 rounded-xl border border-line bg-elevated/50 px-4 text-sm font-bold text-ink transition hover:border-brand/40"><LogIn className="h-4 w-4" /> Sign in</Link>

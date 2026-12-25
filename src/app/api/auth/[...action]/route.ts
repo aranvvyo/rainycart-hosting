@@ -89,9 +89,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         const link = `${appUrl(request)}/verify-email?token=${token}`;
         await sendEmail({
           to: user.email,
-          subject: 'Verify your RainyCart Hosting email',
-          html: emailLayout('Confirm your email address', 'Welcome to RainyCart Hosting. Confirm your email so you can place orders and manage servers.', { label: 'Verify email', url: link }),
-          text: `Verify your RainyCart email: ${link}`,
+          subject: 'Verify your Swappy Hosting email',
+          html: emailLayout('Confirm your email address', 'Welcome to Swappy Hosting. Confirm your email so you can place orders and manage servers.', { label: 'Verify email', url: link }),
+          text: `Verify your Swappy email: ${link}`,
         });
         await createSession(user.id, { ip, userAgent: request.headers.get('user-agent') });
         await audit({ userId: user.id, action: 'auth.register', entity: 'User', entityId: user.id, ip });
@@ -171,9 +171,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         const link = `${appUrl(request)}/verify-email?token=${token}`;
         const delivery = await sendEmail({
           to: user.email,
-          subject: 'Verify your RainyCart Hosting email',
+          subject: 'Verify your Swappy Hosting email',
           html: emailLayout('Confirm your email address', 'Use the button below to confirm your email address.', { label: 'Verify email', url: link }),
-          text: `Verify your RainyCart email: ${link}`,
+          text: `Verify your Swappy email: ${link}`,
         });
         return ok({ sent: delivery.delivered, devVerificationUrl: canRevealDevToken() ? link : undefined });
       }
@@ -191,9 +191,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           const link = `${appUrl(request)}/reset-password?token=${token}`;
           await sendEmail({
             to: user.email,
-            subject: 'Reset your RainyCart Hosting password',
+            subject: 'Reset your Swappy Hosting password',
             html: emailLayout('Reset your password', 'This link expires in 60 minutes. If you did not request a reset, ignore this email.', { label: 'Reset password', url: link }),
-            text: `Reset your RainyCart password: ${link}`,
+            text: `Reset your Swappy password: ${link}`,
           });
           if (canRevealDevToken()) devResetUrl = link;
         }

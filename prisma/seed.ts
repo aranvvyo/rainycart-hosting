@@ -99,7 +99,7 @@ const PLAN_SEEDS: PlanSeed[] = [
     ],
     fulfillment: 'MANUAL',
     featured: true,
-    specs: { virtualization: 'KVM', storage: 'NVMe SSD', network: '1 Gbps shared uplink', panel: 'RainyCart Dashboard' },
+    specs: { virtualization: 'KVM', storage: 'NVMe SSD', network: '1 Gbps shared uplink', panel: 'Swappy Dashboard' },
   },
   {
     slug: 'windows-rdp',
@@ -232,7 +232,7 @@ const PLAN_SEEDS: PlanSeed[] = [
     category: 'MINECRAFT',
     tagline: 'Bedrock Edition for consoles, mobile and PC.',
     description:
-      'A Bedrock Dedicated Server for cross-play with friends on Windows, Xbox, PlayStation, Switch and mobile. Manage everything from the RainyCart dashboard.',
+      'A Bedrock Dedicated Server for cross-play with friends on Windows, Xbox, PlayStation, Switch and mobile. Manage everything from the Swappy dashboard.',
     basePriceUsd: 3.49,
     features: ['Bedrock Dedicated Server egg', 'Cross-play with mobile and console', 'Live console and power controls', 'Automatic backups', 'DDoS-filtered network', 'One-click reinstall'],
     locations: ['Mumbai, India', 'Singapore', 'Frankfurt, Germany', 'London, UK', 'New York, USA'],
@@ -296,14 +296,14 @@ async function seedRoles() {
 
 async function seedUsers(roleRows: Map<string, string>) {
   const adminEmail = (process.env.SEED_ADMIN_EMAIL || 'admin@rainycart.host').toLowerCase();
-  const adminPassword = process.env.SEED_ADMIN_PASSWORD || 'RainyCart!2026';
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD || 'Swappy!2026';
   const demoEmail = (process.env.SEED_DEMO_EMAIL || 'demo@rainycart.host').toLowerCase();
-  const demoPassword = process.env.SEED_DEMO_PASSWORD || 'RainyCart!2026';
+  const demoPassword = process.env.SEED_DEMO_PASSWORD || 'Swappy!2026';
 
   const admin = await prisma.user.upsert({
     where: { email: adminEmail },
     create: {
-      name: 'RainyCart Admin',
+      name: 'Swappy Admin',
       email: adminEmail,
       passwordHash: await bcrypt.hash(adminPassword, 12),
       roleId: roleRows.get('SUPER_ADMIN')!,
@@ -448,7 +448,7 @@ async function seedCatalog() {
     where: { code: 'WELCOME10' },
     create: {
       code: 'WELCOME10',
-      description: '10% off your first RainyCart order',
+      description: '10% off your first Swappy order',
       type: 'PERCENT',
       value: 10,
       minOrderUsd: 5,

@@ -75,7 +75,7 @@ export default async function WalletPage() {
 
       <div className="mt-6 flex items-start gap-2.5 rounded-2xl border border-line bg-card px-4 py-3.5 text-xs leading-relaxed text-muted">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
-        Wallet top-ups are non-transferable and can only be spent on RainyCart services. If a paid order cannot be provisioned, our team can refund the wallet balance or the original payment method where the gateway supports it.
+        Wallet top-ups are non-transferable and can only be spent on Swappy services. If a paid order cannot be provisioned, our team can refund the wallet balance or the original payment method where the gateway supports it.
       </div>
     </div>
   );

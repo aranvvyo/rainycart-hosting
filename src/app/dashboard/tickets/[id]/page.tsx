@@ -46,7 +46,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                 <span className="flex items-center gap-2 text-xs font-bold text-ink">
                   <span className={cn('flex h-7 w-7 items-center justify-center rounded-lg', message.isStaff ? 'bg-brand text-brand-ink' : 'bg-elevated text-muted')}>{message.isStaff ? <Headset className="h-3.5 w-3.5" /> : (message.user?.name?.charAt(0).toUpperCase() ?? 'Y')}</span>
-                  {message.isStaff ? `${message.user?.name || 'RainyCart Support'} · Support team` : 'You'}
+                  {message.isStaff ? `${message.user?.name || 'Swappy Support'} · Support team` : 'You'}
                   {message.isStaff && <Badge variant="success" className="px-1.5 py-0.5">Staff</Badge>}
                 </span>
                 <span className="text-[10px] text-muted">{formatDateTime(message.createdAt)}</span>
@@ -69,7 +69,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
           </div>
           <div className="flex items-start gap-2.5 rounded-2xl border border-line bg-card p-4 text-[11px] leading-relaxed text-muted shadow-soft">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
-            Ticket messages are visible to you and RainyCart staff only. Never post passwords, API keys or payment secrets in a ticket.
+            Ticket messages are visible to you and Swappy staff only. Never post passwords, API keys or payment secrets in a ticket.
           </div>
         </aside>
       </div>

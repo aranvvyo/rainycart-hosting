@@ -380,7 +380,7 @@ export async function createWalletTopupOrder(params: {
       items: {
         create: [
           {
-            productName: 'RainyCart Wallet top-up',
+            productName: 'Swappy Wallet top-up',
             productSlug: 'wallet-topup',
             category: 'CUSTOM',
             fulfillment: 'MANUAL',

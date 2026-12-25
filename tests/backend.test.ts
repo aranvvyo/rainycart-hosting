@@ -453,7 +453,7 @@ test('diagnostics: read-only probes report exact provider errors and never expos
   const previousResendKey = process.env.RESEND_API_KEY;
   const previousEmailFrom = process.env.EMAIL_FROM;
   process.env.RESEND_API_KEY = secrets.resend;
-  process.env.EMAIL_FROM = 'RainyCart <noreply@rainy.test>';
+  process.env.EMAIL_FROM = 'Swappy <noreply@swappy.test>';
 
   await settings.setFamGatewayConfig({ enabled: true, apiKey: secrets.fam });
   await settings.setNowPaymentsConfig({ enabled: true, apiKey: secrets.now, ipnSecret: secrets.ipn });

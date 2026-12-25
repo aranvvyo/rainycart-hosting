@@ -134,7 +134,7 @@ export function LoginForm({ next }: { next?: string | null }) {
       subtitle="Sign in to manage your servers, invoices and support tickets."
       footer={
         <>
-          New to RainyCart?{' '}
+          New to Swappy?{' '}
           <Link href={`/register${target ? `?next=${encodeURIComponent(target)}` : ''}`} className="font-bold text-brand underline-offset-2 hover:underline">
             Create an account
           </Link>

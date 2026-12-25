@@ -1,4 +1,4 @@
-// RainyCart Hosting — PostgreSQL schema
+// Swappy Hosting — PostgreSQL schema
 // Sensitive values are stored encrypted by src/lib/crypto.ts. Never store plaintext secrets.
 
 generator client {

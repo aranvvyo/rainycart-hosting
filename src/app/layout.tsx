@@ -11,17 +11,17 @@ const display = Sora({ subsets: ['latin'], variable: '--font-display', display: 
 
 export const metadata: Metadata = {
   title: {
-    default: 'RainyCart Hosting — Power Your World. Host Without Limits.',
-    template: '%s · RainyCart Hosting',
+    default: 'Swappy Hosting — Power Your World. Host Without Limits.',
+    template: '%s · Swappy Hosting',
   },
   description:
     'Premium VPS, Windows RDP and Pterodactyl game server hosting. Automated provisioning, UPI and crypto payments, and five local currencies.',
-  applicationName: 'RainyCart Hosting',
+  applicationName: 'Swappy Hosting',
   icons: {
     icon: [{ url: '/icon.svg', type: 'image/svg+xml' }],
   },
   openGraph: {
-    title: 'RainyCart Hosting — Power Your World. Host Without Limits.',
+    title: 'Swappy Hosting — Power Your World. Host Without Limits.',
     description: 'Premium VPS, RDP and game server hosting with automated provisioning.',
     type: 'website',
   },

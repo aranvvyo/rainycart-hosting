@@ -17,7 +17,7 @@ const COLUMNS: { title: string; links: { label: string; href: string }[] }[] = [
   {
     title: 'Company',
     links: [
-      { label: 'Why RainyCart', href: '/#why' },
+      { label: 'Why Swappy', href: '/#why' },
       { label: 'Global locations', href: '/#locations' },
       { label: 'Pricing', href: '/pricing' },
       { label: 'Reseller program', href: '/reseller' },
@@ -84,7 +84,7 @@ export function Footer() {
           </div>
         </div>
         <div className="mt-12 flex flex-col gap-3 border-t border-line pt-6 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
-          <p>© {new Date().getFullYear()} RainyCart Hosting. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} Swappy Hosting. All rights reserved.</p>
           <p className="max-w-xl leading-relaxed">
             Prices are stored in USD and converted for display. Invoices always keep the transaction currency. Payment method availability depends on store configuration.
           </p>

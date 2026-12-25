@@ -101,7 +101,7 @@ interface Props {
 type Method = 'wallet' | 'famgateway' | 'nowpayments';
 
 const METHOD_META: Record<Method, { title: string; description: string; icon: typeof Wallet; tag: string }> = {
-  wallet: { title: 'RainyCart Wallet', description: 'Pay from your USD wallet balance. Activation starts instantly.', icon: Wallet, tag: 'Instant' },
+  wallet: { title: 'Swappy Wallet', description: 'Pay from your USD wallet balance. Activation starts instantly.', icon: Wallet, tag: 'Instant' },
   famgateway: { title: 'UPI via FamGateway', description: 'Pay in INR with any UPI app. QR code, UPI intent and a hosted checkout link.', icon: Smartphone, tag: 'INR / UPI' },
   nowpayments: { title: 'Cryptocurrency via NOWPayments', description: 'Pay with BTC, ETH, USDT and other supported coins on a hosted invoice.', icon: Bitcoin, tag: 'Crypto' },
 };
@@ -501,7 +501,7 @@ export function CheckoutClient({
                   <span className="h-2 w-2 rounded-full bg-[#F87171]/80" />
                   <span className="h-2 w-2 rounded-full bg-[#FBBF24]/80" />
                   <span className="h-2 w-2 rounded-full bg-[#64E83D]/80" />
-                  <span className="ml-2 font-mono text-[9px] text-white/40">rainycart.host / {product.category.toLowerCase()}</span>
+                  <span className="ml-2 font-mono text-[9px] text-white/40">swappy.host / {product.category.toLowerCase()}</span>
                 </div>
                 <span className="rounded-full border border-[#64E83D]/30 bg-[#64E83D]/10 px-2 py-0.5 text-[8px] font-bold uppercase tracking-wider text-[#A6FF4D]">
                   Interface preview
@@ -554,7 +554,7 @@ export function CheckoutClient({
                     </div>
                   </div>
                   <div className="mt-2.5 font-mono text-[9px] leading-relaxed text-white/45">
-                    <p><span className="text-[#A6FF4D]">$</span> {product.category === 'RDP' || product.category === 'WINDOWS_VPS' ? 'mstsc /v: your-server.rainycart.host' : product.category === 'MINECRAFT' || product.category === 'GAME_SERVER' ? 'console > say Welcome to your new server' : 'systemctl status rainycart-agent'}</p>
+                    <p><span className="text-[#A6FF4D]">$</span> {product.category === 'RDP' || product.category === 'WINDOWS_VPS' ? 'mstsc /v: your-server.swappy.host' : product.category === 'MINECRAFT' || product.category === 'GAME_SERVER' ? 'console > say Welcome to your new server' : 'systemctl status swappy-agent'}</p>
                     <p className="text-white/25">Illustration only — live metrics come from your connected provider.</p>
                   </div>
                 </div>

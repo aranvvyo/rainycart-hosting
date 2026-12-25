@@ -68,7 +68,7 @@ export function HeroArt() {
   }, []);
 
   return (
-    <div ref={ref} className="relative mx-auto w-full max-w-[560px]" aria-label="Illustration of the RainyCart hosting control plane" role="img">
+    <div ref={ref} className="relative mx-auto w-full max-w-[560px]" aria-label="Illustration of the Swappy hosting control plane" role="img">
       {/* soft glow */}
       <div className="pointer-events-none absolute inset-0 -z-10" aria-hidden="true">
         <div className="absolute left-1/2 top-1/2 h-[420px] w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand/20 blur-[100px]" />
@@ -120,7 +120,7 @@ export function HeroArt() {
             <span className="h-2.5 w-2.5 rounded-full bg-danger/70" />
             <span className="h-2.5 w-2.5 rounded-full bg-warning/70" />
             <span className="h-2.5 w-2.5 rounded-full bg-brand/70" />
-            <span className="ml-2 font-mono text-[10px] text-muted">rainycart.host / control-plane</span>
+            <span className="ml-2 font-mono text-[10px] text-muted">swappy.host / control-plane</span>
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-brand/25 bg-brand-soft px-2 py-1 text-[9px] font-extrabold uppercase tracking-wider text-brand">
             <span className="h-1.5 w-1.5 animate-pulse-dot rounded-full bg-brand" /> Live

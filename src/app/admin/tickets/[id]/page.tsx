@@ -51,7 +51,7 @@ export default async function AdminTicketDetailPage({ params }: { params: Promis
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                 <span className="flex items-center gap-2 text-xs font-bold text-ink">
                   <span className={cn('flex h-7 w-7 items-center justify-center rounded-lg', message.isStaff ? 'bg-brand text-brand-ink' : 'bg-elevated text-muted')}>{message.isStaff ? <Headset className="h-3.5 w-3.5" /> : (message.user?.name?.charAt(0).toUpperCase() ?? 'C')}</span>
-                  {message.isStaff ? `${message.user?.name || 'Staff'} · RainyCart team` : `${ticket.user.name} · Customer`}
+                  {message.isStaff ? `${message.user?.name || 'Staff'} · Swappy team` : `${ticket.user.name} · Customer`}
                   {message.isStaff && <Badge variant="success" className="px-1.5 py-0.5">Staff</Badge>}
                 </span>
                 <span className="text-[10px] text-muted">{formatDateTime(message.createdAt)}</span>

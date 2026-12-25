@@ -1,8 +1,8 @@
-# RainyCart Hosting
+# Swappy Hosting
 
 Premium VPS, Windows RDP and Pterodactyl game server hosting platform — public storefront, customer dashboard, automated provisioning, FamGateway INR + NOWPayments crypto payments, multi-currency billing, admin control center, resellers and affiliates.
 
-> Brand note: the brief heading says “Swappy Hosting”; the brand used across the product, logo, invoices and code is **RainyCart Hosting**, as specified in the brand identity section.
+> Swappy Hosting is the brand used across the product, logo, invoices, emails and code.
 
 ## Highlights
 
@@ -42,9 +42,9 @@ npm run worker            # optional second terminal: background provisioning wo
 
 | Role | Email | Password (from `.env`) |
 | --- | --- | --- |
-| Super Admin | `admin@rainycart.host` | `SEED_ADMIN_PASSWORD` (`RainyCart!2026` in `.env.example`) |
-| Reseller (approved, Nova Hosting, 15% wholesale) | `reseller@rainycart.host` | `RainyCart!2026` |
-| Customer | `demo@rainycart.host` | `SEED_DEMO_PASSWORD` (`RainyCart!2026`) |
+| Super Admin | `admin@rainycart.host` | `SEED_ADMIN_PASSWORD` (`Swappy!2026` in `.env.example`) |
+| Reseller (approved, Nova Hosting, 15% wholesale) | `reseller@rainycart.host` | `Swappy!2026` |
+| Customer | `demo@rainycart.host` | `SEED_DEMO_PASSWORD` (`Swappy!2026`) |
 
 The demo customer has an active affiliate code `AARAV10` (10%). No fake orders, services, revenue or testimonials are seeded. `WELCOME10` (10% off, min $5, max 250 uses) is seeded as a real coupon.
 

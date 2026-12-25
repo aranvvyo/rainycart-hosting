@@ -11,11 +11,8 @@ export function LogoMark({ className }: { className?: string }) {
       aria-hidden="true"
     >
       <svg viewBox="0 0 36 36" className="h-[26px] w-[26px]" fill="none">
-        <path
-          d="M9.2 18.4a6.3 6.3 0 0 1 6.3-6.3c2.5 0 4.7 1.5 5.7 3.7.6-.3 1.4-.4 2.1-.4a4.9 4.9 0 1 1 0 9.8H10.6a4.7 4.7 0 0 1-4.7-4.3c-.1-2.6 1.4-4.5 3.3-5.2Z"
-          fill="#07130A"
-        />
-        <path d="M12.2 24.8 11 28.6M17.5 24.8l-1.2 3.8M22.8 24.8l-1.2 3.8" stroke="#07130A" strokeWidth="2.1" strokeLinecap="round" />
+        <path d="M8 12h17M19 6l6 6-6 6" stroke="#07130A" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M28 24H11M17 18l-6 6 6 6" stroke="#07130A" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </span>
   );
@@ -33,11 +30,11 @@ export function Logo({
   labelClassName?: string;
 }) {
   return (
-    <Link href={href} className={cn('group inline-flex items-center gap-2.5', className)} aria-label="RainyCart Hosting — home">
+    <Link href={href} className={cn('group inline-flex items-center gap-2.5', className)} aria-label="Swappy Hosting — home">
       <LogoMark className="transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:rotate-[-3deg]" />
       <span className={cn('flex flex-col leading-none', labelClassName)}>
         <span className="font-display text-[17px] font-bold tracking-[-0.03em] text-ink">
-          Rainy<span className="text-brand">Cart</span>
+          Swap<span className="text-brand">py</span>
         </span>
         {!compact && <span className="mt-1 text-[8.5px] font-bold uppercase tracking-[0.32em] text-muted">Hosting</span>}
       </span>

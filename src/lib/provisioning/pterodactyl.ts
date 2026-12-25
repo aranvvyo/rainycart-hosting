@@ -323,7 +323,7 @@ async function ensurePanelUser(panel: PterodactylPanel, email: string, name: str
     .replace(/[^a-z0-9._-]/g, '')
     .slice(0, 20) || 'user';
   const username = `${baseUsername}${Math.floor(1000 + Math.random() * 9000)}`.slice(0, 30);
-  // Generated once and never shown or stored: the customer manages servers through RainyCart.
+  // Generated once and never shown or stored: the customer manages servers through Swappy.
   const password = `${randomBase64Url(12)}aA1!`;
   const created = await ptFetch<{ attributes: { id: number } }>(panel, 'application', 'POST', '/users', {
     email,

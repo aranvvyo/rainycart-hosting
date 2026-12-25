@@ -16,7 +16,7 @@ export default async function ApiAccessPage() {
 
   return (
     <div>
-      <PageHeader title="API Access" description="Programmatic access to RainyCart is available through the Reseller API for approved resellers. Customer accounts do not receive raw supplier or Pterodactyl Application API keys." />
+      <PageHeader title="API Access" description="Programmatic access to Swappy is available through the Reseller API for approved resellers. Customer accounts do not receive raw supplier or Pterodactyl Application API keys." />
 
       <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
         <div className="space-y-6">

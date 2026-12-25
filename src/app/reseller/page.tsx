@@ -8,12 +8,12 @@ import { formatMoney } from '@/lib/format';
 import { prisma } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Reseller Program', description: 'Resell VPS, RDP and game servers through the RainyCart Reseller API with wholesale pricing and automated provisioning.' };
+export const metadata: Metadata = { title: 'Reseller Program', description: 'Resell VPS, RDP and game servers through the Swappy Reseller API with wholesale pricing and automated provisioning.' };
 
 const BENEFITS = [
   { icon: Wallet, title: 'Wholesale pricing', text: 'Standard reseller discount is 15% off retail, with custom terms for higher volumes. Your wholesale cost is fixed on every API order.' },
   { icon: Code2, title: 'Provisioning API', text: 'Create paid orders, check status and list products with a REST API key. Pterodactyl game servers provision automatically; manual products are queued for our team.' },
-  { icon: Globe2, title: 'Your own brand', text: 'You bill your customers directly under your brand. RainyCart stays white-label behind your dashboard or storefront.' },
+  { icon: Globe2, title: 'Your own brand', text: 'You bill your customers directly under your brand. Swappy stays white-label behind your dashboard or storefront.' },
   { icon: ShieldCheck, title: 'Safe by design', text: 'Master supplier and panel keys never leave our servers. Reseller keys only reach your own orders and services, with per-key rate limits.' },
 ];
 

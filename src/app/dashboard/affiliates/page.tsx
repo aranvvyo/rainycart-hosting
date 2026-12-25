@@ -31,7 +31,7 @@ export default async function AffiliatesPage() {
         <div className="card-base">
           <EmptyState
             icon={Gift}
-            title="Earn by sharing RainyCart"
+            title="Earn by sharing Swappy"
             description="Apply in one click. When approved, you receive a referral code, a 10% commission on paid orders from referred customers, and a dashboard that tracks clicks, signups and commissions."
             action={<AffiliateApplyButton />}
           />

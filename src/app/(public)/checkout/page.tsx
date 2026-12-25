@@ -10,7 +10,7 @@ import { getFamGatewayConfig, getNowPaymentsConfig, getTaxPercent } from '@/lib/
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
   title: 'Secure Checkout',
-  description: 'Configure your RainyCart server, choose your currency and pay securely with UPI, crypto or wallet balance.',
+  description: 'Configure your Swappy server, choose your currency and pay securely with UPI, crypto or wallet balance.',
 };
 
 type SP = {

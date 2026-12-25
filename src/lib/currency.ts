@@ -33,7 +33,7 @@ export async function syncRates(force = false): Promise<{ synced: boolean; error
     const response = await fetch(RATE_SOURCE, {
       cache: 'no-store',
       signal: controller.signal,
-      headers: { Accept: 'application/json', 'User-Agent': 'RainyCartHosting/1.0' },
+      headers: { Accept: 'application/json', 'User-Agent': 'SwappyHosting/1.0' },
     });
     clearTimeout(timer);
     if (!response.ok) throw new Error(`Exchange-rate provider returned HTTP ${response.status}`);

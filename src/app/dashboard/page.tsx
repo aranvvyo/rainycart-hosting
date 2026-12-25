@@ -76,7 +76,7 @@ export default async function DashboardOverviewPage() {
   ];
 
   const checklist = [
-    { done: true, label: 'Create your RainyCart account', href: '/dashboard/profile' },
+    { done: true, label: 'Create your Swappy account', href: '/dashboard/profile' },
     { done: Boolean(viewer.emailVerifiedAt), label: 'Verify your email address', href: '/dashboard/profile' },
     { done: services.length > 0, label: 'Order your first service', href: '/pricing' },
     { done: Boolean(viewer.twoFactorEnabled), label: 'Protect your account with 2FA', href: '/dashboard/security' },

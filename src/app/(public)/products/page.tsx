@@ -11,7 +11,7 @@ import { mbToGb } from '@/lib/format';
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
   title: 'Hosting Products',
-  description: 'Explore Linux VPS, Windows RDP, Windows VPS, dedicated servers, game servers, Minecraft hosting and custom solutions from RainyCart.',
+  description: 'Explore Linux VPS, Windows RDP, Windows VPS, dedicated servers, game servers, Minecraft hosting and custom solutions from Swappy.',
 };
 
 const ORDER: ProductCategoryCode[] = ['LINUX_VPS', 'RDP', 'WINDOWS_VPS', 'DEDICATED', 'GAME_SERVER', 'MINECRAFT', 'CUSTOM'];

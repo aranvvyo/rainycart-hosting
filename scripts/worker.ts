@@ -1,5 +1,5 @@
 /**
- * RainyCart background worker.
+ * Swappy background worker.
  * Processes the DB-backed job queue (Pterodactyl provisioning retries, etc.) in a loop.
  * Run with: npm run worker   (or via the Docker "worker" service)
  * The same queue is safe to process from multiple workers; rows are locked with FOR UPDATE SKIP LOCKED.
@@ -27,7 +27,7 @@ async function main() {
   process.on('SIGINT', () => stop('SIGINT'));
   process.on('SIGTERM', () => stop('SIGTERM'));
 
-  console.log(`[worker] RainyCart worker started. Polling every ${intervalMs} ms.`);
+  console.log(`[worker] Swappy worker started. Polling every ${intervalMs} ms.`);
   while (!stopping) {
     try {
       await ensurePeriodicJobs().catch((error) => console.error('[worker] periodic schedule error', error));

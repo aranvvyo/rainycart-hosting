@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { AlertCircle, ArrowLeft, ArrowRight, Code2, KeyRound, ShieldCheck, Timer } from 'lucide-react';
 import { ButtonLink } from '@/components/ui';
 
-export const metadata: Metadata = { title: 'Reseller API Documentation', description: 'REST API documentation for the RainyCart Hosting reseller program.' };
+export const metadata: Metadata = { title: 'Reseller API Documentation', description: 'REST API documentation for the Swappy Hosting reseller program.' };
 
 function Code({ children, title }: { children: string; title?: string }) {
   return (
@@ -36,7 +36,7 @@ export default function ResellerDocsPage() {
       <section className="mt-10 space-y-4">
         <h2 className="flex items-center gap-2 font-display text-xl font-bold tracking-tight text-ink"><ShieldCheck className="h-5 w-5 text-brand" /> Authentication</h2>
         <p className="text-sm leading-relaxed text-muted">Send your reseller API key in the <code className="rounded bg-elevated px-1.5 py-0.5 font-mono text-xs text-ink">X-API-Key</code> header on every request. Keys start with <code className="rounded bg-elevated px-1.5 py-0.5 font-mono text-xs text-ink">rcr_live_</code> and are shown once when created. Only a SHA-256 hash is stored on our side. Never expose a key in browser code, mobile apps or public repositories.</p>
-        <Code title="Base URL">{`https://your-rainycart-domain.example/api/v1/reseller`}</Code>
+        <Code title="Base URL">{`https://your-swappy-domain.example/api/v1/reseller`}</Code>
       </section>
 
       <section className="mt-10 space-y-4">
@@ -193,8 +193,8 @@ export default function ResellerDocsPage() {
 
       <section className="mt-10 space-y-4">
         <h2 className="flex items-center gap-2 font-display text-xl font-bold tracking-tight text-ink"><KeyRound className="h-5 w-5 text-brand" /> Node.js example</h2>
-        <Code title="create-order.mjs">{`const BASE = process.env.RAINYCART_API_URL; // https://your-domain.example/api/v1/reseller
-const KEY = process.env.RAINYCART_RESELLER_KEY;
+        <Code title="create-order.mjs">{`const BASE = process.env.SWAPPY_API_URL; // https://your-domain.example/api/v1/reseller
+const KEY = process.env.SWAPPY_RESELLER_KEY;
 
 async function api(path, options = {}) {
   const response = await fetch(BASE + path, {
@@ -233,7 +233,7 @@ console.log("Final status", current.status, current.services);
 `}</Code>
       </section>
 
-      <div className="mt-10 rounded-2xl border border-line bg-card p-5 text-xs leading-relaxed text-muted shadow-soft"><strong className="text-ink">Fair use:</strong> Reseller accounts are for legitimate hosting resale. Abuse, fraud, prohibited content or attempts to exceed limits can lead to suspension. Supplier and panel credentials remain private to RainyCart; the Reseller API never exposes them.</div>
+      <div className="mt-10 rounded-2xl border border-line bg-card p-5 text-xs leading-relaxed text-muted shadow-soft"><strong className="text-ink">Fair use:</strong> Reseller accounts are for legitimate hosting resale. Abuse, fraud, prohibited content or attempts to exceed limits can lead to suspension. Supplier and panel credentials remain private to Swappy; the Reseller API never exposes them.</div>
     </div>
   );
 }

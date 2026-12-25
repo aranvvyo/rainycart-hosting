@@ -499,7 +499,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
         prisma.ticketMessage.create({ data: { ticketId: id, userId: user.id, isStaff: true, body: parsed.data.message } }),
         prisma.supportTicket.update({ where: { id }, data: { status: 'ANSWERED', assignedToId: ticket.assignedToId ?? user.id } }),
       ]);
-      await notify(ticket.userId, { title: `Support replied · ${ticket.ticketNumber}`, body: `Your ticket "${ticket.subject}" has a new reply from the RainyCart team.`, type: 'INFO', link: `/dashboard/tickets/${ticket.id}` });
+      await notify(ticket.userId, { title: `Support replied · ${ticket.ticketNumber}`, body: `Your ticket "${ticket.subject}" has a new reply from the Swappy team.`, type: 'INFO', link: `/dashboard/tickets/${ticket.id}` });
       await audit({ userId: user.id, action: 'ticket.staff_reply', entity: 'SupportTicket', entityId: id, ip });
       return ok({ replied: true });
     }

@@ -78,7 +78,7 @@ const FAQS = [
   },
   {
     q: 'How do refunds work?',
-    a: 'Refund eligibility depends on the product and how much of the billing period remains. Open a support ticket from your dashboard and our billing team will review the request. Approved refunds are processed through the original payment method where the provider supports it, or to your RainyCart wallet.',
+    a: 'Refund eligibility depends on the product and how much of the billing period remains. Open a support ticket from your dashboard and our billing team will review the request. Approved refunds are processed through the original payment method where the provider supports it, or to your Swappy wallet.',
   },
   {
     q: 'Do you offer reseller hosting?',
@@ -97,7 +97,7 @@ export default async function HomePage() {
   const structuredData = {
     '@context': 'https://schema.org',
     '@type': 'Organization',
-    name: 'RainyCart Hosting',
+    name: 'Swappy Hosting',
     description: 'Premium VPS, Windows RDP and Pterodactyl game server hosting.',
     url: process.env.APP_URL || 'http://localhost:3000',
   };
@@ -118,7 +118,7 @@ export default async function HomePage() {
             <div data-stagger>
               <span className="inline-flex items-center gap-2 rounded-full border border-brand/25 bg-brand-soft/70 py-1.5 pl-1.5 pr-3.5 text-xs font-semibold text-ink backdrop-blur">
                 <span className="rounded-full bg-brand px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-brand-ink">New</span>
-                Pterodactyl game hosting, built into RainyCart
+                Pterodactyl game hosting, built into Swappy
                 <ArrowRight className="h-3.5 w-3.5 text-brand" />
               </span>
             </div>
@@ -344,7 +344,7 @@ export default async function HomePage() {
       {/* ----------------------------------- WHY ---------------------------------- */}
       <section className="container-x py-20 sm:py-24" id="why">
         <SectionHeading
-          eyebrow="Why RainyCart"
+          eyebrow="Why Swappy"
           title="Hosting built with engineering discipline"
           description="The features below are wired into the platform, not promises on a slide. Where a provider integration needs your credentials, the dashboard tells you exactly what to configure."
         />
@@ -389,7 +389,7 @@ export default async function HomePage() {
                 <EmptyState
                   icon={MessageSquareQuote}
                   title="Our first customer stories are on the way"
-                  description="RainyCart is newly launched, so we will not invent testimonials to fill this space. Bought a server? Share your experience from the dashboard and we may feature it here with your permission."
+                  description="Swappy is newly launched, so we will not invent testimonials to fill this space. Bought a server? Share your experience from the dashboard and we may feature it here with your permission."
                   action={<ButtonLink href="/dashboard/tickets" variant="secondary" size="md">Share feedback</ButtonLink>}
                 />
               </div>

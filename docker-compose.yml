@@ -26,7 +26,7 @@ services:
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env (openssl rand -hex 32)}
       CRON_SECRET: ${CRON_SECRET:?Set CRON_SECRET in .env (openssl rand -hex 24)}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
-      EMAIL_FROM: ${EMAIL_FROM:-RainyCart Hosting <noreply@rainycart.host>}
+      EMAIL_FROM: ${EMAIL_FROM:-Swappy Hosting <noreply@rainycart.host>}
       NODE_ENV: production
     ports:
       - "3000:3000"

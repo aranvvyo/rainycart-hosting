@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: 'Admin Settings' };
 export default async function AdminSettingsPage() {
   const viewer = await requireAdminPage();
   const [siteName, supportEmail, taxPercent, invoiceFooter, checkoutNotice, testimonials] = await Promise.all([
-    getSetting<string>('siteName', 'RainyCart Hosting'),
+    getSetting<string>('siteName', 'Swappy Hosting'),
     getSetting<string>('supportEmail', 'support@rainycart.host'),
     getSetting<number>('taxPercent', 0),
     getSetting<string>('invoiceFooter', ''),
