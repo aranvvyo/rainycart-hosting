@@ -18,7 +18,6 @@ import {
 } from 'lucide-react';
 import { HeroArt } from '@/components/home/hero-art';
 import { LiveGlobe } from '@/components/home/live-globe';
-import { MotionLab } from '@/components/home/motion-lab';
 import { FeaturedPlans } from '@/components/featured-plans';
 import { Stagger, CountUp } from '@/components/motion';
 import { CategoryIcon } from '@/components/category-icon';
@@ -297,10 +296,6 @@ export default async function HomePage() {
             </div>
           </div>
         </div>
-      </section>
-
-      <section className="container-x py-16">
-        <MotionLab />
       </section>
 
       {/* ---------------------------------- STATS --------------------------------- */}
