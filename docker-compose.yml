@@ -25,7 +25,11 @@ services:
       APP_URL: ${APP_URL:-http://localhost:3000}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env (openssl rand -hex 32)}
       CRON_SECRET: ${CRON_SECRET:?Set CRON_SECRET in .env (openssl rand -hex 24)}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-resend}
+      EMAIL_API_KEY: ${EMAIL_API_KEY:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
+      SIGNUP_EMAIL_VERIFICATION_ENABLED: ${SIGNUP_EMAIL_VERIFICATION_ENABLED:-true}
+      OTP_PEPPER: ${OTP_PEPPER:-}
       EMAIL_FROM: ${EMAIL_FROM:-Swappy Hosting <noreply@rainycart.host>}
       NODE_ENV: production
     ports:
