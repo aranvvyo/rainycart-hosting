@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { can, getCurrentUser, verifyCsrf, type AuthUser } from '@/lib/auth';
+import { can, getCurrentUser, roleKey, verifyCsrf, type AuthUser } from '@/lib/auth';
+import { mayGrantOrChangeRoles } from '@/lib/staff-rules';
 import { encryptSecret } from '@/lib/crypto';
 import { clearRatesCache, getCurrencySettings, getEffectiveRates, syncRates } from '@/lib/currency';
 import { CURRENCIES, CURRENCY_CODES, type PermissionKey } from '@/lib/constants';
@@ -263,6 +264,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
     if (seg === 'admins' && id === 'invite') {
       const parsed = z.object({ email: z.string().trim().email().max(200), name: z.string().trim().min(2).max(100), roleKey: z.enum(['SUPER_ADMIN', 'ADMIN', 'SUPPORT', 'BILLING']) }).safeParse(body);
       if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the invitation form.', 422);
+      // Granting Super Admin is reserved for Super Admins. admins.manage alone is not enough.
+      if (!mayGrantOrChangeRoles(roleKey(user), [parsed.data.roleKey])) return fail('Only a Super Admin can invite another Super Admin.', 403);
       try {
         const result = await createAdminInvite({ ...parsed.data, invitedById: user.id, inviterName: user.name, appUrl: request.nextUrl.origin, ip });
         return ok(result);
@@ -657,6 +660,10 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ p
       const target = await prisma.user.findUnique({ where: { id }, include: { role: true } });
       if (!target) return fail('Administrator not found.', 404);
       if (!target.role.isStaff) return fail('This account is not a staff account. Manage customers from Customers.', 409);
+      // Super Admin accounts and Super Admin grants can only be changed by a Super Admin.
+      if (!mayGrantOrChangeRoles(roleKey(user), [target.role.key, parsed.data.roleKey])) {
+        return fail('Only a Super Admin can change Super Admin accounts.', 403);
+      }
       const data: Record<string, unknown> = {};
       if (parsed.data.roleKey) {
         const role = await prisma.role.findUnique({ where: { key: parsed.data.roleKey } });
