@@ -45,11 +45,17 @@ async function issueVerificationToken(userId: string, type: 'EMAIL_VERIFY' | 'RE
 function otpResponse(result: Awaited<ReturnType<typeof createOtpChallenge>>) {
   return {
     otpRequired: true,
+    sent: result.sent,
     expiresInSeconds: result.expiresInSeconds,
     cooldown: result.cooldown,
     retryAfterSeconds: result.retryAfterSeconds,
     ...(result.devCode ? { devOtp: result.devCode } : {}),
   };
+}
+
+/** Email was not delivered and no development fallback code exists. */
+function otpDeliveryFailed(result: Awaited<ReturnType<typeof createOtpChallenge>>): boolean {
+  return !result.sent && !result.cooldown && !result.devCode;
 }
 
 export async function POST(request: NextRequest, context: { params: Promise<{ action: string[] }> }) {
@@ -83,9 +89,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           // same password can resume registration; verified accounts must sign in or reset password.
           if (existing.status === 'PENDING' && !existing.emailVerifiedAt && (await verifyPassword(parsed.data.password, existing.passwordHash))) {
             const otp = await createOtpChallenge({ email: existing.email, userId: existing.id, purpose: 'REGISTER', ip });
+            if (otpDeliveryFailed(otp)) return fail('We could not send your verification code right now. Please try again shortly.', 502);
             return ok({ email: existing.email, ...otpResponse(otp) });
           }
-          return ok({ email: parsed.data.email, otpRequired: true, expiresInSeconds: otpConfig().expirySeconds, cooldown: false, retryAfterSeconds: 0 });
+          return ok({ email: parsed.data.email, otpRequired: true, sent: false, expiresInSeconds: otpConfig().expirySeconds, cooldown: false, retryAfterSeconds: 0 });
         }
 
         const customerRole = await prisma.role.findUnique({ where: { key: 'CUSTOMER' } });
@@ -95,20 +102,29 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           return fail('Sign-up is temporarily unavailable while account setup finishes. Please try again shortly or contact support.', 503);
         }
         const passwordHash = await hashPassword(parsed.data.password);
-        const user = await prisma.$transaction(async (tx) => {
-          const created = await tx.user.create({
-            data: {
-              name: parsed.data.name,
-              email: parsed.data.email,
-              passwordHash,
-              roleId: customerRole.id,
-              currency: (parsed.data.currency as 'USD') ?? 'USD',
-              status: 'PENDING',
-            },
+        let user;
+        try {
+          user = await prisma.$transaction(async (tx) => {
+            const created = await tx.user.create({
+              data: {
+                name: parsed.data.name,
+                email: parsed.data.email,
+                passwordHash,
+                roleId: customerRole.id,
+                currency: (parsed.data.currency as 'USD') ?? 'USD',
+                status: 'PENDING',
+              },
+            });
+            await tx.wallet.create({ data: { userId: created.id } });
+            return created;
           });
-          await tx.wallet.create({ data: { userId: created.id } });
-          return created;
-        });
+        } catch (error) {
+          // Concurrent duplicate registration: keep the same neutral shape instead of a 500.
+          if (error && typeof error === 'object' && 'code' in error && (error as { code?: string }).code === 'P2002') {
+            return ok({ email: parsed.data.email, otpRequired: true, sent: false, expiresInSeconds: otpConfig().expirySeconds, cooldown: false, retryAfterSeconds: 0 });
+          }
+          throw error;
+        }
         if (parsed.data.referralCode) {
           const affiliate = await prisma.affiliate.findFirst({
             where: { referralCode: parsed.data.referralCode.toUpperCase(), status: 'ACTIVE' },
@@ -119,6 +135,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         }
         const otp = await createOtpChallenge({ email: user.email, userId: user.id, purpose: 'REGISTER', ip });
         await audit({ userId: user.id, action: 'auth.register_pending', entity: 'User', entityId: user.id, ip });
+        if (otpDeliveryFailed(otp)) return fail('We could not send your verification code right now. Please try again shortly.', 502);
         return ok({ email: user.email, ...otpResponse(otp) });
       }
 
@@ -132,6 +149,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         const purpose = parsed.data.purpose as OtpPurpose;
         const verified = await verifyOtpChallenge({ email: parsed.data.email, purpose, code: parsed.data.code });
         if (!verified.ok) {
+          const target = await prisma.user.findUnique({ where: { email: parsed.data.email }, select: { id: true, role: { select: { isStaff: true } } } }).catch(() => null);
+          if (target) {
+            await recordLoginEvent({ userId: target.id, email: parsed.data.email, actor: target.role.isStaff ? 'ADMIN' : 'CUSTOMER', success: false, reason: 'invalid_otp', ip, userAgent: request.headers.get('user-agent') });
+          }
           return fail(verified.error, 400, verified.attemptsLeft !== undefined ? { attemptsLeft: verified.attemptsLeft } : undefined);
         }
         const user = await prisma.user.findUnique({ where: { email: parsed.data.email }, include: { role: true } });
@@ -171,35 +192,36 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         const limited = await rateLimit(`resend-otp:${ip}`, 10, 15 * 60 * 1000);
         if (!limited.allowed) return tooMany(limited.retryAfter);
         const parsed = z
-          .object({ email: emailSchema, purpose: z.enum(['REGISTER', 'LOGIN']) })
+          .object({ email: emailSchema, purpose: z.enum(['REGISTER', 'LOGIN']), staffOnly: z.boolean().optional() })
           .safeParse(await request.json().catch(() => null));
         if (!parsed.success) return fail('Enter a valid email address.', 422);
-        const user = await prisma.user.findUnique({ where: { email: parsed.data.email } });
-        if (!user || user.status === 'SUSPENDED') {
+        const user = await prisma.user.findUnique({ where: { email: parsed.data.email }, include: { role: true } });
+        if (!user || user.status === 'SUSPENDED' || (parsed.data.staffOnly && !user.role.isStaff)) {
           // Same shape as the normal cooldown response to prevent account enumeration.
-          return ok({ otpRequired: true, expiresInSeconds: otpConfig().expirySeconds, cooldown: true, retryAfterSeconds: otpConfig().resendCooldownSeconds });
+          return ok({ otpRequired: true, sent: false, expiresInSeconds: otpConfig().expirySeconds, cooldown: true, retryAfterSeconds: otpConfig().resendCooldownSeconds });
         }
         const purpose = parsed.data.purpose as OtpPurpose;
         if (purpose === 'REGISTER' && (user.emailVerifiedAt || user.status === 'ACTIVE')) {
-          return ok({ otpRequired: true, expiresInSeconds: otpConfig().expirySeconds, cooldown: true, retryAfterSeconds: otpConfig().resendCooldownSeconds });
+          return ok({ otpRequired: true, sent: false, expiresInSeconds: otpConfig().expirySeconds, cooldown: true, retryAfterSeconds: otpConfig().resendCooldownSeconds });
         }
         const otp = await createOtpChallenge({ email: user.email, userId: user.id, purpose, ip });
+        if (otpDeliveryFailed(otp)) return fail('We could not send your code right now. Please try again shortly.', 502);
         return ok({ email: user.email, ...otpResponse(otp), sent: otp.sent });
       }
 
       case 'login': {
         const body = await request.json().catch(() => null);
         const parsed = z
-          .object({ email: emailSchema, password: z.string().min(1).max(200), token: z.string().trim().optional().nullable() })
+          .object({ email: emailSchema, password: z.string().min(1).max(200), token: z.string().trim().optional().nullable(), staffOnly: z.boolean().optional() })
           .safeParse(body);
         if (!parsed.success) return fail('Enter your email and password.', 422);
         const limited = await rateLimit(`login:${ip}:${parsed.data.email}`, 10, 15 * 60 * 1000);
         if (!limited.allowed) return tooMany(limited.retryAfter);
         const user = await prisma.user.findUnique({ where: { email: parsed.data.email }, include: { role: true } });
         const valid = user ? await verifyPassword(parsed.data.password, user.passwordHash) : false;
-        if (!user || !valid) {
-          await audit({ userId: user?.id ?? null, action: 'auth.login_failed', entity: 'User', entityId: user?.id ?? null, ip });
-          await recordLoginEvent({ userId: user?.id ?? null, email: parsed.data.email, actor: user?.role.isStaff ? 'ADMIN' : 'CUSTOMER', success: false, reason: 'invalid_credentials', ip, userAgent: request.headers.get('user-agent') });
+        if (!user || !valid || (parsed.data.staffOnly && !user.role.isStaff)) {
+          await audit({ userId: user?.id ?? null, action: 'auth.login_failed', entity: 'User', entityId: user?.id ?? null, metadata: { staffOnly: Boolean(parsed.data.staffOnly) }, ip });
+          await recordLoginEvent({ userId: user?.id ?? null, email: parsed.data.email, actor: user?.role.isStaff ? 'ADMIN' : 'CUSTOMER', success: false, reason: parsed.data.staffOnly && user && valid ? 'not_staff' : 'invalid_credentials', ip, userAgent: request.headers.get('user-agent') });
           return fail('Email or password is incorrect.', 401);
         }
         if (user.status === 'SUSPENDED') return fail('This account is suspended. Contact support for help.', 403);
@@ -222,6 +244,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(parsed.data.password) } }).catch(() => null);
         }
         const otp = await createOtpChallenge({ email: user.email, userId: user.id, purpose: 'LOGIN', ip });
+        if (otpDeliveryFailed(otp)) return fail('We could not send your sign-in code right now. Please try again shortly.', 502);
         return ok({ email: user.email, userId: user.id, ...otpResponse(otp) });
       }
 
@@ -254,7 +277,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         const limited = await rateLimit(`resend-verify:${user.id}`, 3, 15 * 60 * 1000);
         if (!limited.allowed) return tooMany(limited.retryAfter);
         const otp = await createOtpChallenge({ email: user.email, userId: user.id, purpose: 'EMAIL_VERIFY', ip });
-        return ok({ email: user.email, sent: otp.sent, cooldown: otp.cooldown, retryAfterSeconds: otp.retryAfterSeconds, devOtp: otp.devCode });
+        if (otpDeliveryFailed(otp)) return fail('We could not send the verification code right now. Please try again shortly.', 502);
+        return ok({ email: user.email, ...otpResponse(otp) });
       }
 
       case 'forgot-password': {
@@ -266,11 +290,14 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         const user = await prisma.user.findUnique({ where: { email: parsed.data.email } });
         let devResetUrl: string | undefined;
         if (user && user.status !== 'SUSPENDED') {
+          // A new reset link invalidates older unused reset links for this account.
+          await prisma.verificationToken.updateMany({ where: { userId: user.id, type: 'RESET_PASSWORD', usedAt: null }, data: { usedAt: new Date() } });
           const token = await issueVerificationToken(user.id, 'RESET_PASSWORD', 60 * 60 * 1000);
           const link = `${appUrl(request)}/reset-password?token=${token}`;
           const mail = passwordResetEmail(link);
-          await sendEmail({ to: user.email, subject: mail.subject, html: mail.html, text: mail.text });
+          const delivery = await sendEmail({ to: user.email, subject: mail.subject, html: mail.html, text: mail.text });
           if (canRevealDevToken()) devResetUrl = link;
+          if (!delivery.delivered) logError('auth.reset_email_not_delivered', new Error(delivery.error ?? 'Email delivery failed'), { reason: delivery.failureType, provider: delivery.provider });
         }
         return ok({ message: 'If an account exists for that email, a reset link has been sent.', devResetUrl });
       }
@@ -291,7 +318,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         const target = await prisma.user.findUnique({ where: { id: row.userId }, select: { email: true, name: true, emailVerifiedAt: true, status: true } });
         await prisma.$transaction([
           prisma.user.update({ where: { id: row.userId }, data: { passwordHash, ...(target && !target.emailVerifiedAt ? { emailVerifiedAt: new Date() } : {}), ...(target?.status === 'PENDING' ? { status: 'ACTIVE' } : {}) } }),
-          prisma.verificationToken.update({ where: { id: row.id }, data: { usedAt: new Date() } }),
+          prisma.verificationToken.updateMany({ where: { userId: row.userId, type: 'RESET_PASSWORD', usedAt: null }, data: { usedAt: new Date() } }),
           prisma.session.deleteMany({ where: { userId: row.userId } }),
           prisma.emailOtp.updateMany({ where: { userId: row.userId, consumedAt: null }, data: { consumedAt: new Date() } }),
         ]);

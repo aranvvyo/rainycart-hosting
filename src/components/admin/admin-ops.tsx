@@ -38,11 +38,13 @@ export function AdminTeamAdmin({ currentUserId }: { currentUserId: string }) {
   const inviteStaff = (event: React.FormEvent) => {
     event.preventDefault();
     void run('invite', async () => {
-      const result = await adminApi<{ email: string; delivered: boolean; devInviteUrl?: string }>('admins/invite', 'POST', { name: invite.name.trim(), email: invite.email.trim(), roleKey: invite.roleKey });
+      const result = await adminApi<{ email: string; delivered: boolean; providerError?: string; devInviteUrl?: string }>('admins/invite', 'POST', { name: invite.name.trim(), email: invite.email.trim(), roleKey: invite.roleKey });
       setInvite({ name: '', email: '', roleKey: invite.roleKey });
       setInviteLink(result.devInviteUrl ?? null);
       await load();
-      return result.delivered ? `Invitation emailed to ${result.email}.` : `Invitation created for ${result.email}. Email delivery is not configured, so copy the one-time link below.`;
+      if (result.delivered) return `Invitation emailed to ${result.email} and accepted by Resend.`;
+      if (result.devInviteUrl) return `Invitation created for ${result.email}. Email was not sent, so copy the one-time link below.`;
+      return `Invitation created for ${result.email}, but Resend did not accept the email${result.providerError ? `: ${result.providerError}` : '.'} Fix email settings, revoke this invite and send it again.`;
     });
   };
 

@@ -162,12 +162,12 @@ export function LoginForm({ next, mode = 'customer' }: { next?: string | null; m
   const [error, setError] = useState<string | null>(null);
   const target = safeNext(next);
 
-  const requestOtp = async (mode: 'login' | 'resend') => {
+  const requestOtp = async (kind: 'login' | 'resend') => {
     setBusy(true);
     setError(null);
     try {
-      const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/resend-otp';
-      const payload = mode === 'login' ? { email, password, token: token || undefined } : { email, purpose: 'LOGIN' };
+      const endpoint = kind === 'login' ? '/api/auth/login' : '/api/auth/resend-otp';
+      const payload = kind === 'login' ? { email, password, token: token || undefined, ...(mode === 'admin' ? { staffOnly: true } : {}) } : { email, purpose: 'LOGIN', ...(mode === 'admin' ? { staffOnly: true } : {}) };
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -185,7 +185,7 @@ export function LoginForm({ next, mode = 'customer' }: { next?: string | null; m
         setDevOtp(body.data.devOtp);
         setCooldown(Number(body.data.retryAfterSeconds ?? 0));
         setInfo(
-          body.data.cooldown && mode === 'resend'
+          body.data.cooldown && kind === 'resend'
             ? `Please wait ${body.data.retryAfterSeconds ?? 60}s before requesting another code.`
             : `We sent a 6-digit sign-in code to ${email}.`
         );

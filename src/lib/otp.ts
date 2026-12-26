@@ -31,7 +31,12 @@ export function otpConfig() {
 }
 
 function pepper(): string {
-  return process.env.OTP_PEPPER || process.env.ENCRYPTION_KEY || 'swappy-local-otp-pepper';
+  const configured = process.env.OTP_PEPPER || process.env.ENCRYPTION_KEY;
+  if (configured) return configured;
+  if (process.env.NODE_ENV === 'production') {
+    throw new OtpError('Email verification is temporarily unavailable. Please contact support.', 503);
+  }
+  return 'swappy-local-otp-pepper';
 }
 
 export function generateOtp(): string {
@@ -69,8 +74,10 @@ export async function createOtpChallenge(input: {
   const email = input.email.trim().toLowerCase();
   const config = otpConfig();
   const now = new Date();
+  // Only an active (unconsumed) challenge counts for the resend cooldown. Failed deliveries
+  // are consumed immediately, so the customer can retry without waiting.
   const latest = await prisma.emailOtp.findFirst({
-    where: { email, purpose: input.purpose },
+    where: { email, purpose: input.purpose, consumedAt: null },
     orderBy: { createdAt: 'desc' },
     select: { createdAt: true },
   });
@@ -110,15 +117,28 @@ export async function createOtpChallenge(input: {
 
   const mail = otpEmail({ code, purpose: input.purpose, expiresInSeconds: config.expirySeconds });
   const delivery = await sendEmail({ to: email, subject: mail.subject, html: mail.html, text: mail.text });
+  const devFallback = canRevealDevToken();
   if (delivery.delivered) {
-    log('info', 'otp.sent', { purpose: input.purpose, userId: input.userId ?? undefined, provider: delivery.provider });
+    log('info', 'otp.sent', { purpose: input.purpose, userId: input.userId ?? undefined, provider: delivery.provider, messageId: delivery.id });
+  } else if (devFallback) {
+    // Development only: no provider is configured, so the code is returned to the local UI.
+    log('info', 'otp.dev_fallback', { purpose: input.purpose, userId: input.userId ?? undefined });
   } else {
-    log('warn', 'otp.not_delivered', { purpose: input.purpose, userId: input.userId ?? undefined, provider: delivery.provider, error: delivery.error });
+    // Delivery was not confirmed, so invalidate the code and clear the cooldown. A code that
+    // never reached the customer must not stay usable or block a retry.
+    await prisma.emailOtp.updateMany({ where: { email, purpose: input.purpose, codeHash, consumedAt: null }, data: { consumedAt: new Date() } }).catch(() => null);
+    log('warn', 'otp.not_delivered', {
+      purpose: input.purpose,
+      userId: input.userId ?? undefined,
+      provider: delivery.provider,
+      reason: delivery.failureType,
+      httpStatus: delivery.httpStatus,
+    });
   }
   return {
     sent: delivery.delivered,
     cooldown: false,
-    retryAfterSeconds: 0,
+    retryAfterSeconds: config.resendCooldownSeconds,
     expiresInSeconds: config.expirySeconds,
     devCode: canRevealDevToken() ? code : undefined,
     providerError: delivery.delivered ? undefined : delivery.error,

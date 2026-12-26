@@ -2,6 +2,7 @@ import 'server-only';
 import { decryptSecret } from './crypto';
 import { prisma } from './prisma';
 import { getFamGatewayConfig, getNowPaymentsConfig } from './settings';
+import { getEmailApiBaseUrl, getEmailConfig, sendTestEmail, type SendEmailResult } from './email';
 
 export const DIAGNOSTIC_TARGETS = ['famgateway', 'nowpayments', 'pterodactyl', 'email'] as const;
 export type DiagnosticTarget = (typeof DIAGNOSTIC_TARGETS)[number];
@@ -313,47 +314,38 @@ async function checkNowPayments(): Promise<DiagnosticTargetResult> {
   });
 }
 
-function senderAddress(): string {
-  const from = process.env.EMAIL_FROM?.trim() || 'Swappy Hosting <noreply@rainycart.host>';
-  const match = from.match(/<([^>]+)>/);
-  return (match ? match[1] : from).trim();
-}
-
 async function checkEmail(): Promise<DiagnosticTargetResult> {
-  const apiKey = process.env.RESEND_API_KEY?.trim();
-  if (!apiKey) {
+  const config = getEmailConfig();
+  const apiKey = config.apiKey;
+  if (!config.configured || !apiKey) {
     return targetResult('email', {
       enabled: false,
       configured: false,
       checks: [
         check(
-          'api_key',
+          'configuration',
           'not_configured',
-          'RESEND_API_KEY is not set. Transactional email is skipped until this environment variable is configured.'
+          config.reason || 'Email is not configured. Set EMAIL_PROVIDER=resend, EMAIL_API_KEY and EMAIL_FROM in Vercel.'
         ),
       ],
     });
   }
-  const from = senderAddress();
-  const address = from.toLowerCase();
-  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address);
-  if (!emailValid) {
+  const from = config.from;
+  const domain = config.fromDomain;
+  if (config.sandboxSender) {
     return targetResult('email', {
       enabled: true,
       configured: true,
       checks: [
         check(
           'sender',
-          'failed',
-          redact(`EMAIL_FROM does not contain a valid sender address: "${from}". Set EMAIL_FROM to a verified Resend sender.`, [
-            apiKey,
-          ])
+          'warning',
+          'EMAIL_FROM uses the Resend sandbox address onboarding@resend.dev. It can only deliver to the Resend account owner. Set EMAIL_FROM to a sender on a verified domain before public customer email delivery.'
         ),
       ],
     });
   }
-  const domain = address.split('@')[1] ?? '';
-  const result = await probe('https://api.resend.com/domains', { Authorization: `Bearer ${apiKey}` });
+  const result = await probe(`${getEmailApiBaseUrl()}/domains`, { Authorization: `Bearer ${apiKey}` });
   if (!result.reachable) {
     return targetResult('email', {
       enabled: true,
@@ -432,6 +424,12 @@ async function checkEmail(): Promise<DiagnosticTargetResult> {
       ),
     ],
   });
+}
+
+/** Sends a real test email after an administrator explicitly asks for it. */
+export async function runTestEmail(to: string, senderName?: string): Promise<{ to: string; result: SendEmailResult }> {
+  const result = await sendTestEmail(to, senderName);
+  return { to, result };
 }
 
 async function checkPterodactyl(): Promise<DiagnosticTargetResult> {

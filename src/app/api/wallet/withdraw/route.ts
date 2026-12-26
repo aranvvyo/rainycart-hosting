@@ -4,6 +4,8 @@ import { getCurrentUser, verifyCsrf } from '@/lib/auth';
 import { audit, fail, getClientIp, ok, rateLimit, tooMany } from '@/lib/http';
 import { notifyStaff } from '@/lib/notifications';
 import { requestWithdrawal, WalletError } from '@/lib/wallet';
+import { enqueueEmail } from '@/lib/email-queue';
+import { withdrawalUpdateEmail } from '@/lib/email-templates';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,6 +44,11 @@ export async function POST(request: NextRequest) {
       body: `${user.name} (${user.email}) requested a $${parsed.data.amountUsd.toFixed(2)} withdrawal by ${parsed.data.payoutMethod}.`,
       type: 'WARNING',
       link: '/admin/withdrawals',
+    });
+    await enqueueEmail({
+      to: user.email,
+      content: withdrawalUpdateEmail({ name: user.name, amount: `$${parsed.data.amountUsd.toFixed(2)} USD`, status: 'PENDING', method: parsed.data.payoutMethod }),
+      idempotencyKey: `withdrawal-request:${result.withdrawal.id}`,
     });
     await audit({ userId: user.id, action: 'wallet.withdrawal_requested', entity: 'WalletWithdrawal', entityId: result.withdrawal.id, metadata: { amountUsd: parsed.data.amountUsd, payoutMethod: parsed.data.payoutMethod }, ip: getClientIp(request) });
     return ok(result, 201);

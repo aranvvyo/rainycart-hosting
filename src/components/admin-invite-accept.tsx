@@ -58,7 +58,7 @@ export function AdminInviteAcceptForm({ token }: { token: string }) {
   return (
     <div className="card-base p-6 sm:p-8">
       <h1 className="font-display text-[28px] font-extrabold tracking-[-0.035em] text-ink">Set your admin password</h1>
-      <p className="mt-2 text-sm leading-relaxed text-muted">This invitation can be used once and expires after 72 hours. Use at least 10 characters with upper and lower case letters and a number.</p>
+      <p className="mt-2 text-sm leading-relaxed text-muted">This invitation can be used once and expires after 72 hours. Use at least 8 characters. Choose a password that's easy for you to remember.</p>
       <form onSubmit={submit} className="mt-6 space-y-4">
         {error && <p role="alert" className="rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-3 text-sm text-danger">{error}</p>}
         {!token && <p role="alert" className="rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-3 text-sm text-danger">This link is missing its invitation token.</p>}

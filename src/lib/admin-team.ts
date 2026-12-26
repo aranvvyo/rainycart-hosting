@@ -3,7 +3,7 @@ import { prisma } from './prisma';
 import { randomToken, sha256 } from './crypto';
 import { hashPassword, validatePassword } from './auth';
 import { canRevealDevToken, sendEmail } from './email';
-import { emailLayout } from './email';
+import { adminInviteEmail } from './email-templates';
 import { audit } from './http';
 
 export class AdminTeamError extends Error {
@@ -69,12 +69,8 @@ export async function createAdminInvite(input: {
     });
   });
   const link = `${input.appUrl.replace(/\/+$/, '')}/staff-invite?token=${token}`;
-  const html = emailLayout(
-    'You are invited to the Swappy admin team',
-    `<p>Hi ${name},</p><p>${input.inviterName} invited you to join the Swappy Hosting admin console as <strong>${role.name}</strong>.</p><p>This link expires in 72 hours and can be used once. Set your password from the page.</p>`,
-    { label: 'Accept administrator invitation', url: link }
-  );
-  const delivery = await sendEmail({ to: email, subject: 'Swappy admin invitation', html, text: `Accept your admin invitation: ${link}` });
+  const mail = adminInviteEmail({ name, inviterName: input.inviterName, roleName: role.name, link });
+  const delivery = await sendEmail({ to: email, subject: mail.subject, html: mail.html, text: mail.text });
   await audit({ userId: input.invitedById, action: 'admin.invited', entity: 'AdminInvite', entityId: invite.id, metadata: { email, roleKey: input.roleKey, delivered: delivery.delivered }, ip: input.ip ?? null });
   return {
     id: invite.id,
@@ -82,6 +78,7 @@ export async function createAdminInvite(input: {
     roleKey: input.roleKey,
     expiresAt: invite.expiresAt,
     delivered: delivery.delivered,
+    ...(delivery.delivered ? {} : { providerError: delivery.error }),
     ...(canRevealDevToken() ? { devInviteUrl: link } : {}),
   };
 }

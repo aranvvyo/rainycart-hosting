@@ -20,11 +20,11 @@ import { setFamGatewayConfig, setNowPaymentsConfig, setSetting, getFamGatewayCon
 import { adminAdjustWallet, processWithdrawal, postWalletMovement, serializeWithdrawal, usdToMinor, WalletError } from '@/lib/wallet';
 import { reconcileFamPayments, retryFailedWebhooks } from '@/lib/payments/service';
 import { retryJob, runJobs } from '@/lib/jobs';
-import { DIAGNOSTIC_TARGETS, runDiagnostics } from '@/lib/diagnostics';
+import { DIAGNOSTIC_TARGETS, runDiagnostics, runTestEmail } from '@/lib/diagnostics';
 import { invalidateCatalogCache } from '@/lib/catalog';
 import { assertSafeOutboundUrl } from '@/lib/ssrf';
 import { enqueueEmail } from '@/lib/email-queue';
-import { refundEmail, walletEmail } from '@/lib/email-templates';
+import { refundEmail, refundRejectedEmail, ticketReplyEmail, walletEmail, withdrawalUpdateEmail } from '@/lib/email-templates';
 import { processRefundRequest, RefundError } from '@/lib/refunds';
 import { AdminTeamError, createAdminInvite } from '@/lib/admin-team';
 import { parseTicketAttachment } from '@/lib/ticket-files';
@@ -264,7 +264,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
       const parsed = z.object({ email: z.string().trim().email().max(200), name: z.string().trim().min(2).max(100), roleKey: z.enum(['SUPER_ADMIN', 'ADMIN', 'SUPPORT', 'BILLING']) }).safeParse(body);
       if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the invitation form.', 422);
       try {
-        const result = await createAdminInvite({ ...parsed.data, invitedById: user.id, inviterName: user.name, appUrl: request.nextUrl.origin, ip });
+        const result = await createAdminInvite({ ...parsed.data, invitedById: user.id, inviterName: user.name, appUrl: (process.env.APP_URL || request.nextUrl.origin).replace(/\/+$/, ''), ip });
         return ok(result);
       } catch (error) {
         if (error instanceof AdminTeamError) return fail(error.message, error.status);
@@ -293,6 +293,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
         }
       } else {
         await notify(result.userId, { title: 'Refund request rejected', body: `Your refund request ${result.refundNumber} for order ${result.orderNumber} was not approved. ${parsed.data.adminNote ?? ''}`.trim(), type: 'WARNING', link: '/dashboard/invoices' });
+        if (result.userEmail) {
+          await enqueueEmail({ to: result.userEmail, content: refundRejectedEmail({ name: result.userName, orderNumber: result.orderNumber, reason: parsed.data.adminNote }), idempotencyKey: `refund-rejected:${id}` });
+        }
       }
       await audit({ userId: user.id, action: `refund.${action}`, entity: 'RefundRequest', entityId: id, metadata: { approvedUsd: result.approvedUsd, orderNumber: result.orderNumber, full: result.full }, ip });
       return ok(result);
@@ -451,8 +454,17 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
     if (seg === 'withdrawals' && id && ['approve', 'reject', 'mark-paid'].includes(action ?? '')) {
       const parsed = z.object({ adminNote: z.string().trim().max(300).optional().nullable() }).safeParse(body ?? {});
       const result = await processWithdrawal({ withdrawalId: id, action: action as 'approve' | 'reject' | 'mark-paid', adminId: user.id, adminNote: parsed.success ? parsed.data.adminNote : null });
-      const target = await prisma.walletWithdrawal.findUnique({ where: { id }, select: { userId: true, amountUsd: true, status: true } });
-      if (target) await notify(target.userId, { title: `Withdrawal ${target.status.toLowerCase()}`, body: `Your withdrawal of $${Number(target.amountUsd).toFixed(2)} is now ${target.status.toLowerCase()}.`, type: target.status === 'REJECTED' ? 'WARNING' : 'SUCCESS', link: '/dashboard/wallet' });
+      const target = await prisma.walletWithdrawal.findUnique({ where: { id }, select: { userId: true, amountUsd: true, status: true, payoutMethod: true, user: { select: { name: true, email: true } } } });
+      if (target) {
+        await notify(target.userId, { title: `Withdrawal ${target.status.toLowerCase()}`, body: `Your withdrawal of $${Number(target.amountUsd).toFixed(2)} is now ${target.status.toLowerCase()}.`, type: target.status === 'REJECTED' ? 'WARNING' : 'SUCCESS', link: '/dashboard/wallet' });
+        if (target.user?.email) {
+          await enqueueEmail({
+            to: target.user.email,
+            content: withdrawalUpdateEmail({ name: target.user.name, amount: `$${Number(target.amountUsd).toFixed(2)} USD`, status: target.status, method: target.payoutMethod, adminNote: parsed.success ? parsed.data.adminNote : null }),
+            idempotencyKey: `withdrawal:${id}:${target.status}`,
+          });
+        }
+      }
       await audit({ userId: user.id, action: `withdrawal.${action}`, entity: 'WalletWithdrawal', entityId: id, metadata: { adminNote: parsed.success ? parsed.data.adminNote ?? null : null }, ip });
       return ok(result);
     }
@@ -502,6 +514,21 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
       return ok({ revoked: true });
     }
     /* ------------------------------ Diagnostics ---------------------------- */
+    if (seg === 'diagnostics' && id === 'test-email' && path.length === 2) {
+      const emailLimit = await rateLimit(`admin-test-email:${user.id}`, 5, 15 * 60 * 1000);
+      if (!emailLimit.allowed) return tooMany(emailLimit.retryAfter);
+      const parsed = z.object({ to: z.string().trim().email().max(200) }).safeParse(body ?? {});
+      if (!parsed.success) return fail('Enter a valid recipient email address.', 422);
+      const outcome = await runTestEmail(parsed.data.to.toLowerCase(), user.name);
+      await audit({
+        userId: user.id,
+        action: 'diagnostics.test_email',
+        entity: 'Diagnostics',
+        metadata: { delivered: outcome.result.delivered, failureType: outcome.result.failureType ?? null, httpStatus: outcome.result.httpStatus ?? null },
+        ip,
+      });
+      return ok({ to: outcome.to, delivered: outcome.result.delivered, messageId: outcome.result.id ?? null, failureType: outcome.result.failureType ?? null, error: outcome.result.error ?? null, providerMessage: outcome.result.providerMessage ?? null, httpStatus: outcome.result.httpStatus ?? null });
+    }
     if (seg === 'diagnostics' && id === 'run' && path.length === 2) {
       const diagLimit = await rateLimit(`admin-diagnostics:${user.id}`, 10, 60 * 1000);
       if (!diagLimit.allowed) return tooMany(diagLimit.retryAfter);
@@ -577,7 +604,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
     if (seg === 'tickets' && id && action === 'reply') {
       const parsed = z.object({ message: z.string().trim().min(2).max(5000), isInternal: z.boolean().optional(), attachment: z.unknown().optional() }).safeParse(body);
       if (!parsed.success) return fail('Write a reply before sending.', 422);
-      const ticket = await prisma.supportTicket.findUnique({ where: { id } });
+      const ticket = await prisma.supportTicket.findUnique({ where: { id }, include: { user: { select: { name: true, email: true } } } });
       if (!ticket) return fail('Ticket not found.', 404);
       if (ticket.status === 'CLOSED' && !parsed.data.isInternal) return fail('This ticket is closed.', 409);
       let attachment;
@@ -587,12 +614,19 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
         return fail(error instanceof Error ? error.message : 'Invalid attachment.', 422);
       }
       const internal = Boolean(parsed.data.isInternal);
-      await prisma.$transaction([
+      const [createdMessage] = await prisma.$transaction([
         prisma.ticketMessage.create({ data: { ticketId: id, userId: user.id, isStaff: true, isInternal: internal, body: parsed.data.message, ...(attachment ? { attachmentName: attachment.name, attachmentMime: attachment.mime, attachmentSize: attachment.size, attachmentData: new Uint8Array(attachment.data) } : {}) } }),
         prisma.supportTicket.update({ where: { id }, data: internal ? { assignedToId: ticket.assignedToId ?? user.id } : { status: 'ANSWERED', assignedToId: ticket.assignedToId ?? user.id } }),
       ]);
       if (!internal) {
         await notify(ticket.userId, { title: `Support replied · ${ticket.ticketNumber}`, body: `Your ticket "${ticket.subject}" has a new reply from the Swappy team.`, type: 'INFO', link: `/dashboard/tickets/${ticket.id}` });
+        if (ticket.user?.email) {
+          await enqueueEmail({
+            to: ticket.user.email,
+            content: ticketReplyEmail({ name: ticket.user.name, ticketNumber: ticket.ticketNumber, subject: ticket.subject, actorName: user.name, preview: parsed.data.message.slice(0, 240), link: `/dashboard/tickets/${ticket.id}` }),
+            idempotencyKey: `ticket-reply:${createdMessage.id}`,
+          });
+        }
       }
       await audit({ userId: user.id, action: internal ? 'ticket.internal_note' : 'ticket.staff_reply', entity: 'SupportTicket', entityId: id, metadata: attachment ? { attachment: attachment.name } : undefined, ip });
       return ok({ replied: true, internal });

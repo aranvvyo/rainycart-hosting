@@ -11,7 +11,7 @@ export async function enqueueEmail(input: { to: string; content: EmailContent; i
   if (!input.to) return null;
   return enqueueJob(
     'SEND_EMAIL',
-    { to: input.to, subject: input.content.subject, html: input.content.html, text: input.content.text },
+    { to: input.to, subject: input.content.subject, html: input.content.html, text: input.content.text, idempotencyKey: input.idempotencyKey ?? undefined },
     null,
     { idempotencyKey: input.idempotencyKey ? `email:${input.idempotencyKey}` : null, maxAttempts: 3 }
   ).catch(() => null);

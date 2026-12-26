@@ -10,7 +10,7 @@ import {
 } from './pterodactyl';
 import { getSupplierAdapter } from './adapters';
 import { enqueueEmail } from '../email-queue';
-import { serverCredentialsEmail, serviceActivatedEmail } from '../email-templates';
+import { serverCredentialsEmail, serviceActivatedEmail, vpsRdpProvisionedEmail } from '../email-templates';
 
 export class ProvisioningError extends Error {
   retryable: boolean;
@@ -208,7 +208,10 @@ export async function activateManualService(input: {
   });
   if (service.user?.email) {
     const link = `dashboard/services/${service.id}`;
-    await enqueueEmail({ to: service.user.email, content: serviceActivatedEmail({ name: service.user.name, serviceName: service.name, link }), idempotencyKey: `service-activated:${service.id}` });
+    const provisionedContent = /vps|rdp|windows|linux|dedicated/i.test(service.name)
+      ? vpsRdpProvisionedEmail({ name: service.user.name, serviceName: service.name, link, ipAddress: input.ipAddress })
+      : serviceActivatedEmail({ name: service.user.name, serviceName: service.name, link });
+    await enqueueEmail({ to: service.user.email, content: provisionedContent, idempotencyKey: `service-activated:${service.id}` });
     if (input.username || input.password) {
       await enqueueEmail({ to: service.user.email, content: serverCredentialsEmail({ name: service.user.name, serviceName: service.name, link }), idempotencyKey: `service-credentials:${service.id}` });
     }

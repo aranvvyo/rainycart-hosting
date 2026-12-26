@@ -39,8 +39,18 @@ async function processJob(job: BackgroundJob): Promise<unknown> {
     case 'SEND_EMAIL': {
       if (!payload.to || !payload.subject || !payload.html) throw new ProvisioningError('Email job is missing required fields.', false);
       const { sendEmail } = await import('./email');
-      const delivery = await sendEmail({ to: String(payload.to), subject: String(payload.subject), html: String(payload.html), text: payload.text ? String(payload.text) : undefined });
-      if (!delivery.delivered && delivery.error && !/not configured/i.test(delivery.error)) throw new Error(delivery.error);
+      const delivery = await sendEmail({
+        to: String(payload.to),
+        subject: String(payload.subject),
+        html: String(payload.html),
+        text: payload.text ? String(payload.text) : undefined,
+        idempotencyKey: typeof payload.idempotencyKey === 'string' ? payload.idempotencyKey : undefined,
+      });
+      if (!delivery.delivered) {
+        // Permanent configuration/sender rejections should not retry forever; temporary errors use the job retry schedule.
+        const permanent = ['not_configured', 'invalid_api_key', 'invalid_sender', 'provider_rejected', 'invalid_response'].includes(delivery.failureType ?? '');
+        throw new ProvisioningError(delivery.error ?? 'Email delivery failed.', !permanent);
+      }
       return delivery;
     }
     case 'CLEANUP': {
