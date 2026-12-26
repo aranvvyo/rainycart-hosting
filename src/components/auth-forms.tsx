@@ -474,7 +474,7 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
         <Field label="Email address" htmlFor="reg-email">
           <input id="reg-email" type="email" className="input-base" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required disabled={busy} />
         </Field>
-        <Field label="Password" htmlFor="reg-password" hint="At least 10 characters with upper, lower and a number.">
+        <Field label="Password" htmlFor="reg-password" hint="Use at least 8 characters. Choose a password that's easy for you to remember.">
           <PasswordInput id="reg-password" value={password} onChange={setPassword} autoComplete="new-password" disabled={busy} />
           <div className="mt-2 grid grid-cols-4 gap-1.5" aria-hidden="true">
             {strength.map((ok, index) => (
@@ -615,7 +615,7 @@ export function ResetForm({ token }: { token?: string | null }) {
   }
 
   return (
-    <AuthCard title="Choose a new password" subtitle="Use at least 10 characters with upper and lower case letters and a number." footer={<Link href="/login" className="font-bold text-brand underline-offset-2 hover:underline">Back to sign in</Link>}>
+    <AuthCard title="Choose a new password" subtitle="Use at least 8 characters. Choose a password that's easy for you to remember." footer={<Link href="/login" className="font-bold text-brand underline-offset-2 hover:underline">Back to sign in</Link>}>
       <form onSubmit={submit} className="space-y-4">
         {error && <Alert>{error}</Alert>}
         {!token && <Alert>This link is missing a reset token. Request a new link from the forgot password page.</Alert>}

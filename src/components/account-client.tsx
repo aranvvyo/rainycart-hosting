@@ -140,11 +140,11 @@ export function PasswordForm() {
   return (
     <form onSubmit={(event) => void submit(event)} className="card-base p-5 sm:p-6">
       <h2 className="flex items-center gap-2 font-display text-base font-bold text-ink"><ShieldCheck className="h-4 w-4 text-brand" /> Change password</h2>
-      <p className="mt-1 text-xs leading-relaxed text-muted">Use at least 10 characters with upper case, lower case and a number. Changing your password signs out every other session.</p>
+      <p className="mt-1 text-xs leading-relaxed text-muted">Use at least 8 characters. Choose a password that's easy for you to remember. Changing your password signs out every other session.</p>
       <div className="mt-5 grid gap-4 sm:grid-cols-3">
         <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="pw-current">Current password</label><input id="pw-current" type="password" className="input-base" value={form.currentPassword} onChange={(event) => setForm({ ...form, currentPassword: event.target.value })} required autoComplete="current-password" /></div>
-        <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="pw-new">New password</label><input id="pw-new" type="password" className="input-base" value={form.newPassword} onChange={(event) => setForm({ ...form, newPassword: event.target.value })} required minLength={10} autoComplete="new-password" /></div>
-        <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="pw-confirm">Confirm new password</label><input id="pw-confirm" type="password" className="input-base" value={form.confirm} onChange={(event) => setForm({ ...form, confirm: event.target.value })} required minLength={10} autoComplete="new-password" /></div>
+        <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="pw-new">New password</label><input id="pw-new" type="password" className="input-base" value={form.newPassword} onChange={(event) => setForm({ ...form, newPassword: event.target.value })} required minLength={8} autoComplete="new-password" /></div>
+        <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="pw-confirm">Confirm new password</label><input id="pw-confirm" type="password" className="input-base" value={form.confirm} onChange={(event) => setForm({ ...form, confirm: event.target.value })} required minLength={8} autoComplete="new-password" /></div>
       </div>
       {message && <p className={cn('mt-4 rounded-xl border px-3.5 py-2.5 text-xs font-semibold', message.ok ? 'border-brand/30 bg-brand-soft text-brand' : 'border-danger/30 bg-danger/10 text-danger')} role="status">{message.text}</p>}
       <Button type="submit" size="md" className="mt-5" disabled={busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />} {busy ? 'Updating…' : 'Update password'}</Button>

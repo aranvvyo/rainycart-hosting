@@ -6,6 +6,8 @@ import {
   destroyCurrentSession,
   getCurrentUser,
   hashPassword,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
   passwordNeedsRehash,
   validatePassword,
   verifyPassword,
@@ -24,7 +26,7 @@ import { logError } from '@/lib/logger';
 export const dynamic = 'force-dynamic';
 
 const emailSchema = z.string().trim().toLowerCase().email().max(200);
-const passwordSchema = z.string().min(10).max(200);
+const passwordSchema = z.string().min(PASSWORD_MIN_LENGTH).max(PASSWORD_MAX_LENGTH);
 const purposeSchema = z.enum(['REGISTER', 'LOGIN', 'EMAIL_VERIFY']);
 
 function appUrl(request: NextRequest): string {
@@ -86,7 +88,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         }
 
         const customerRole = await prisma.role.findUnique({ where: { key: 'CUSTOMER' } });
-        if (!customerRole) return fail('Store roles are not initialised. Run the database seed.', 503);
+        if (!customerRole) {
+          // Operator detail goes to logs only. Customers see a neutral message.
+          logError('auth.register.missing_customer_role', new Error('CUSTOMER role row not found'), { hint: 'run npm run db:init-roles -- --apply' });
+          return fail('Sign-up is temporarily unavailable while account setup finishes. Please try again shortly or contact support.', 503);
+        }
         const passwordHash = await hashPassword(parsed.data.password);
         const user = await prisma.$transaction(async (tx) => {
           const created = await tx.user.create({

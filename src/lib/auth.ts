@@ -51,13 +51,8 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
   return false;
 }
 
-export function validatePassword(password: string): string | null {
-  if (password.length < 10) return 'Password must be at least 10 characters.';
-  if (!/[a-z]/.test(password)) return 'Password must include a lowercase letter.';
-  if (!/[A-Z]/.test(password)) return 'Password must include an uppercase letter.';
-  if (!/\d/.test(password)) return 'Password must include a number.';
-  return null;
-}
+// Password policy lives in password-policy.ts; re-exported so existing imports keep working.
+export { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, validatePassword } from './password-policy';
 
 /** Reads the session cookie and resolves the active user with role permissions. */
 export async function getCurrentUser(): Promise<AuthUser | null> {

@@ -12,6 +12,7 @@
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
+    "db:init-roles": "tsx prisma/init-roles.ts",
     "db:studio": "prisma studio",
     "worker": "NODE_OPTIONS=--conditions=react-server tsx scripts/worker.ts",
     "db:dev": "tsx scripts/dev-db.ts",

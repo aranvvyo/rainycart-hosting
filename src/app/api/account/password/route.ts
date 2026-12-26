@@ -1,6 +1,15 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { getCurrentUser, hashPassword, SESSION_COOKIE, validatePassword, verifyCsrf, verifyPassword } from '@/lib/auth';
+import {
+  getCurrentUser,
+  hashPassword,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  SESSION_COOKIE,
+  validatePassword,
+  verifyCsrf,
+  verifyPassword,
+} from '@/lib/auth';
 import { sha256 } from '@/lib/crypto';
 import { audit, fail, getClientIp, ok, rateLimit, tooMany } from '@/lib/http';
 import { prisma } from '@/lib/prisma';
@@ -10,7 +19,7 @@ export const dynamic = 'force-dynamic';
 
 const schema = z.object({
   currentPassword: z.string().min(1).max(200),
-  newPassword: z.string().min(10).max(200),
+  newPassword: z.string().min(PASSWORD_MIN_LENGTH).max(PASSWORD_MAX_LENGTH),
 });
 
 export async function POST(request: NextRequest) {
