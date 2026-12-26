@@ -18,6 +18,7 @@ import { canRevealDevToken, sendEmail } from '@/lib/email';
 import { newLoginEmail, passwordChangedEmail, passwordResetEmail, welcomeEmail } from '@/lib/email-templates';
 import { enqueueEmail } from '@/lib/email-queue';
 import { createOtpChallenge, otpConfig, verifyOtpChallenge, type OtpPurpose } from '@/lib/otp';
+import { evaluateFallback, readFallbackConfig } from '@/lib/otp-fallback';
 import { CURRENCY_CODES } from '@/lib/constants';
 import { generateTotpSecret, otpauthUrl, totpCode, verifyTotp } from '@/lib/totp';
 import { notify } from '@/lib/notifications';
@@ -125,17 +126,52 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         const limited = await rateLimit(`verify-otp:${ip}`, 20, 10 * 60 * 1000);
         if (!limited.allowed) return tooMany(limited.retryAfter);
         const parsed = z
-          .object({ email: emailSchema, code: z.string().trim().min(4).max(10), purpose: purposeSchema })
+          .object({
+            email: emailSchema,
+            code: z.string().trim().min(4).max(10),
+            purpose: purposeSchema,
+            password: z.string().min(1).max(200).optional(),
+          })
           .safeParse(await request.json().catch(() => null));
         if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Enter the 6-digit code from your email.', 422);
         const purpose = parsed.data.purpose as OtpPurpose;
-        const verified = await verifyOtpChallenge({ email: parsed.data.email, purpose, code: parsed.data.code });
-        if (!verified.ok) {
-          return fail(verified.error, 400, verified.attemptsLeft !== undefined ? { attemptsLeft: verified.attemptsLeft } : undefined);
+
+        // Temporary fallback for the single configured customer account (see otp-fallback.ts).
+        // It needs the account password as well as the code, and it never applies to staff.
+        const fallbackConfig = readFallbackConfig();
+        let usedFallback = false;
+        if (fallbackConfig && parsed.data.email === fallbackConfig.email) {
+          const attempt = await rateLimit(`otp-fallback:${fallbackConfig.email}`, 5, 15 * 60 * 1000);
+          if (!attempt.allowed) return tooMany(attempt.retryAfter);
+          const candidate = await prisma.user.findUnique({ where: { email: parsed.data.email }, include: { role: true } });
+          const passwordOk =
+            !!candidate && !!parsed.data.password && (await verifyPassword(parsed.data.password, candidate.passwordHash));
+          const decision = evaluateFallback({
+            config: fallbackConfig,
+            requestEmail: parsed.data.email,
+            code: parsed.data.code,
+            now: new Date(),
+            user: candidate ? { email: candidate.email, isStaff: candidate.role.isStaff, status: candidate.status } : null,
+            passwordOk,
+          });
+          usedFallback = decision.allowed;
+          if (!usedFallback) {
+            await audit({ userId: candidate?.id ?? null, action: 'auth.otp_fallback_rejected', entity: 'User', entityId: candidate?.id ?? null, ip, metadata: { reason: decision.reason } });
+          }
+        }
+
+        if (!usedFallback) {
+          const verified = await verifyOtpChallenge({ email: parsed.data.email, purpose, code: parsed.data.code });
+          if (!verified.ok) {
+            return fail(verified.error, 400, verified.attemptsLeft !== undefined ? { attemptsLeft: verified.attemptsLeft } : undefined);
+          }
         }
         const user = await prisma.user.findUnique({ where: { email: parsed.data.email }, include: { role: true } });
         if (!user) return fail('This code is no longer valid. Request a new code.', 400);
         if (user.status === 'SUSPENDED') return fail('This account is suspended. Contact support for help.', 403);
+        if (usedFallback) {
+          await audit({ userId: user.id, action: 'auth.otp_fallback_used', entity: 'User', entityId: user.id, ip, metadata: { purpose } });
+        }
 
         const now = new Date();
         if (purpose === 'EMAIL_VERIFY') {

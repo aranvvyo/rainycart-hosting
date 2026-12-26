@@ -210,7 +210,7 @@ export function LoginForm({ next }: { next?: string | null }) {
       const response = await fetch('/api/auth/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, code: otp, purpose: 'LOGIN' }),
+        body: JSON.stringify({ email, code: otp, purpose: 'LOGIN', password }),
       });
       const body = await response.json().catch(() => null);
       if (!response.ok || !body?.ok) {
@@ -379,7 +379,7 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
       const response = await fetch('/api/auth/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, code: otp, purpose: 'REGISTER' }),
+        body: JSON.stringify({ email, code: otp, purpose: 'REGISTER', password }),
       });
       const body = await response.json().catch(() => null);
       if (!response.ok || !body?.ok) {
