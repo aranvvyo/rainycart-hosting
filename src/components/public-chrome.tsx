@@ -51,12 +51,15 @@ export function PublicNav({
 
   return (
     <header
-      className={cn(
-        'sticky top-0 z-50 w-full transition-all duration-300',
-        scrolled ? 'border-b border-line/80 bg-bg/85 shadow-[0_8px_30px_-20px_rgba(0,0,0,0.45)] backdrop-blur-xl' : 'bg-transparent'
-      )}
+      className="sticky top-0 z-50 w-full"
     >
-      <div className="container-x flex h-[72px] items-center justify-between gap-4">
+      <div className="container-x py-1.5">
+      <div
+        className={cn(
+          'flex h-[60px] items-center justify-between gap-4 rounded-2xl border border-white/10 bg-surface/55 px-3 backdrop-blur-xl transition-[box-shadow,background-color,border-color] duration-300 sm:px-4 motion-reduce:transition-none',
+          scrolled ? 'border-line/70 bg-surface/75 shadow-lift' : 'shadow-soft'
+        )}
+      >
         <Logo />
         <nav className="hidden items-center gap-1 lg:flex" aria-label="Main navigation">
           {LINKS.map((link) => (
@@ -104,6 +107,7 @@ export function PublicNav({
             {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
         </div>
+      </div>
       </div>
 
       {/* Mobile drawer */}

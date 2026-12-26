@@ -1,16 +1,23 @@
-import { ArrowRight, CheckCircle2 } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Play, RotateCw, Square } from 'lucide-react';
 import { ButtonLink } from '@/components/ui';
 import { Stagger, Magnetic } from '@/components/motion';
 
 /**
  * Homepage hero recreated from the design reference, using the Swappy theme tokens.
- * Copy is the existing real Swappy copy. No statistics, reviews or prices are invented.
- * Motion is CSS-only or uses the existing Stagger/Magnetic helpers, which respect
- * prefers-reduced-motion. The global public navigation is rendered by the layout and is not duplicated here.
+ * Copy is the existing real Swappy copy. Preview figures are illustrative layout only,
+ * are hidden from assistive tech, and are not business statistics. Motion is CSS-only
+ * or uses the existing Stagger/Magnetic helpers, which respect prefers-reduced-motion.
+ * The shared public navigation is rendered by the layout and is not duplicated here.
  */
 const TRUST_POINTS = ['No hidden setup fees', 'UPI, crypto & wallet', '5 local currencies', '24/7 ticket support'];
-const SIDEBAR = ['Overview', 'My services', 'Wallet', 'Support', 'Settings'];
-
+const SIDEBAR = ['Overview', 'My services', 'Wallet', 'Invoices', 'Support', 'Settings'];
+const SERVICES = [
+  { name: 'Game server', spec: 'Pterodactyl panel', meters: [62, 48, 35] },
+  { name: 'VPS', spec: 'Linux, root access', meters: [41, 57, 28] },
+  { name: 'RDP', spec: 'Windows Server desktop', meters: [54, 66, 44] },
+];
+const METER_LABELS = ['CPU', 'Memory', 'Disk'];
+const ACTIVITY = ['Server started', 'Backup completed', 'Invoice paid', 'Support ticket answered'];
 const STARS: Array<{ top: string; left: string; size: number; delay: string }> = [
   { top: '12%', left: '8%', size: 3, delay: '0s' },
   { top: '26%', left: '92%', size: 2, delay: '1.2s' },
@@ -32,7 +39,7 @@ export function ThemeHero() {
         {STARS.map((star, index) => (
           <span
             key={index}
-            className="motion-safe:animate-pulse-dot absolute rounded-full bg-brand-neon/80"
+            className="motion-safe:animate-pulse-dot absolute rounded-full bg-neon/80"
             style={{ top: star.top, left: star.left, width: star.size, height: star.size, animationDelay: star.delay }}
           />
         ))}
@@ -76,68 +83,108 @@ export function ThemeHero() {
           </div>
         </Stagger>
 
-        {/* Dashboard preview: layout only, with no figures. Faded at the bottom into a curved edge. */}
+        {/* Control panel preview. Illustrative layout only; hidden from assistive tech. */}
         <div className="relative mx-auto mt-14 max-w-5xl motion-safe:animate-fade-up" aria-hidden="true">
           <div
-            className="rounded-[2rem] border border-line bg-surface/80 p-3 shadow-lift backdrop-blur sm:p-4"
-            style={{ maskImage: 'linear-gradient(to bottom, black 62%, transparent 100%)', WebkitMaskImage: 'linear-gradient(to bottom, black 62%, transparent 100%)' }}
+            className="relative rounded-[2rem] border border-white/10 bg-surface/70 p-2 shadow-lift backdrop-blur-xl sm:p-3"
+            style={{
+              maskImage: 'linear-gradient(to bottom, black 60%, transparent 100%)',
+              WebkitMaskImage: 'linear-gradient(to bottom, black 60%, transparent 100%)',
+            }}
           >
-            <div className="mb-3 flex items-center gap-1.5 px-2 pt-1">
-              <span className="h-2.5 w-2.5 rounded-full bg-danger/70" />
-              <span className="h-2.5 w-2.5 rounded-full bg-warning/70" />
-              <span className="h-2.5 w-2.5 rounded-full bg-brand/70" />
-            </div>
-            <div className="flex gap-3">
-              <aside className="hidden w-44 shrink-0 space-y-1.5 rounded-2xl border border-line bg-bg p-3 md:block">
-                <div className="mb-3 flex items-center gap-2 px-1">
-                  <span className="grid h-6 w-6 place-items-center rounded-md bg-brand text-[11px] font-bold text-brand-ink">S</span>
-                  <span className="text-xs font-semibold text-ink">Swappy</span>
+            <div className="flex overflow-hidden rounded-[1.5rem] border border-line bg-bg">
+              <aside className="hidden w-52 shrink-0 flex-col gap-1 border-r border-line bg-surface/60 p-4 md:flex">
+                <div className="mb-4 flex items-center gap-2.5">
+                  <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand text-sm font-bold text-brand-ink">S</span>
+                  <span className="font-display text-sm font-bold">Swappy</span>
                 </div>
                 {SIDEBAR.map((label, index) => (
-                  <div key={label} className={`rounded-lg px-2.5 py-2 text-xs ${index === 0 ? 'bg-brand-soft font-semibold text-ink' : 'text-muted'}`}>
+                  <div key={label} className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium ${index === 1 ? 'bg-brand-soft text-ink' : 'text-muted'}`}>
+                    <span className={`h-1.5 w-1.5 rounded-full ${index === 1 ? 'bg-brand' : 'bg-line'}`} />
                     {label}
                   </div>
                 ))}
               </aside>
-              <div className="min-w-0 flex-1 space-y-3">
-                <div className="rounded-2xl border border-line bg-bg p-4">
-                  <div className="h-3 w-36 rounded bg-line" />
-                  <div className="mt-2 h-2 w-56 max-w-full rounded bg-line/70" />
+              <div className="min-w-0 flex-1 p-4 sm:p-6">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-brand">Control panel</p>
+                    <p className="mt-1 font-display text-lg font-bold">Your services</p>
+                  </div>
+                  <span className="rounded-xl bg-brand px-3 py-2 text-xs font-semibold text-brand-ink">Order server</span>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-3">
-                  {['Game server', 'VPS', 'RDP'].map((label) => (
-                    <div key={label} className="rounded-2xl border border-line bg-bg p-4">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-ink">{label}</span>
-                        <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[10px] font-semibold text-brand">Preview</span>
+
+                <div className="mt-5 grid gap-3 sm:grid-cols-3">
+                  {SERVICES.map((service) => (
+                    <div key={service.name} className="rounded-2xl border border-line bg-surface p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold">{service.name}</span>
+                        <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[10px] font-semibold text-brand">Active</span>
                       </div>
-                      <div className="mt-4 h-1.5 w-full rounded-full bg-line">
-                        <div className="h-1.5 w-2/3 rounded-full bg-brand" />
-                      </div>
-                      <div className="mt-2 h-1.5 w-full rounded-full bg-line">
-                        <div className="h-1.5 w-1/3 rounded-full bg-brand-strong/70" />
+                      <p className="mt-1 text-[11px] text-muted">{service.spec}</p>
+                      <div className="mt-4 space-y-2.5">
+                        {service.meters.map((value, index) => (
+                          <div key={METER_LABELS[index]}>
+                            <span className="text-[10px] text-muted">{METER_LABELS[index]}</span>
+                            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-line">
+                              <div className="h-full rounded-full bg-brand transition-[width] duration-700 motion-reduce:transition-none" style={{ width: `${value}%` }} />
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     </div>
                   ))}
                 </div>
-                <div className="rounded-2xl border border-line bg-bg p-4">
-                  <div className="h-3 w-28 rounded bg-line" />
-                  <div className="mt-4 space-y-2.5">
-                    {[0, 1, 2].map((row) => (
-                      <div key={row} className="flex items-center gap-3">
-                        <span className="h-2 w-2 shrink-0 rounded-full bg-brand" />
-                        <span className="h-2 flex-1 rounded bg-line/80" style={{ maxWidth: `${88 - row * 14}%` }} />
-                      </div>
-                    ))}
+
+                <div className="mt-4 grid gap-3 lg:grid-cols-[1.4fr_1fr]">
+                  <div className="rounded-2xl border border-line bg-surface p-4">
+                    <p className="text-xs font-semibold">Recent activity</p>
+                    <ul className="mt-3 space-y-2.5">
+                      {ACTIVITY.map((item) => (
+                        <li key={item} className="flex items-center gap-3 text-xs text-muted">
+                          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
+                          {item}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div className="rounded-2xl border border-line bg-surface p-4">
+                    <p className="text-xs font-semibold">Power controls</p>
+                    <div className="mt-3 grid grid-cols-3 gap-2">
+                      <span className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-line bg-bg py-2 text-[11px] font-semibold"><Play className="h-3 w-3 text-brand" />Start</span>
+                      <span className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-line bg-bg py-2 text-[11px] font-semibold"><RotateCw className="h-3 w-3 text-brand" />Restart</span>
+                      <span className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-line bg-bg py-2 text-[11px] font-semibold"><Square className="h-3 w-3 text-muted" />Stop</span>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
           </div>
-          <div aria-hidden="true" className="pointer-events-none absolute -bottom-10 left-1/2 h-24 w-[110%] -translate-x-1/2 rounded-[50%] bg-brand/20 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-10 left-1/2 h-24 w-[110%] -translate-x-1/2 rounded-[50%] bg-brand/20 blur-3xl" />
         </div>
       </div>
     </section>
+  );
+}
+
+function RingGauge({ value }: { value: number }) {
+  const radius = 26;
+  const circumference = 2 * Math.PI * radius;
+  return (
+    <svg viewBox="0 0 64 64" className="h-16 w-16 -rotate-90" aria-hidden="true">
+      <circle cx="32" cy="32" r={radius} fill="none" className="stroke-line" strokeWidth="6" />
+      <circle
+        cx="32"
+        cy="32"
+        r={radius}
+        fill="none"
+        className="stroke-brand transition-[stroke-dashoffset] duration-700 motion-reduce:transition-none"
+        strokeWidth="6"
+        strokeLinecap="round"
+        strokeDasharray={circumference}
+        strokeDashoffset={circumference * (1 - value / 100)}
+      />
+    </svg>
   );
 }
 
@@ -145,19 +192,59 @@ const FEATURE_ROWS = [
   {
     title: 'Real metrics, not decoration',
     body: 'CPU, memory, disk and network charts read from the Pterodactyl Client API. When the panel cannot be reached, the dashboard says so.',
-    bars: [70, 45, 85],
+    visual: 'gauges' as const,
   },
   {
     title: 'Server controls in one place',
     body: 'Power controls, console, reinstall and backups for connected game servers, with only the actions your provider supports.',
-    bars: [55, 80, 35],
+    visual: 'controls' as const,
   },
   {
     title: 'Wallet and invoices',
     body: 'Wallet payments process instantly, and every invoice keeps the currency you chose at checkout.',
-    bars: [90, 60, 40],
+    visual: 'invoices' as const,
   },
 ];
+
+function FeatureVisual({ kind }: { kind: 'gauges' | 'controls' | 'invoices' }) {
+  if (kind === 'gauges') {
+    return (
+      <div className="grid grid-cols-3 gap-2">
+        {[64, 41, 72].map((value, index) => (
+          <div key={index} className="flex flex-col items-center gap-1.5">
+            <RingGauge value={value} />
+            <span className="text-[10px] text-muted">{METER_LABELS[index]}</span>
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (kind === 'controls') {
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center justify-between rounded-xl border border-line bg-surface px-3 py-2 text-[11px]">
+          <span className="font-semibold">Console</span>
+          <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[10px] font-semibold text-brand">Live</span>
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          <span className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-line bg-surface py-2 text-[11px] font-semibold"><Play className="h-3 w-3 text-brand" />Start</span>
+          <span className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-line bg-surface py-2 text-[11px] font-semibold"><RotateCw className="h-3 w-3 text-brand" />Restart</span>
+          <span className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-line bg-surface py-2 text-[11px] font-semibold"><Square className="h-3 w-3 text-muted" />Stop</span>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <ul className="space-y-2">
+      {['Invoice issued', 'Wallet top-up', 'Renewal reminder'].map((label) => (
+        <li key={label} className="flex items-center justify-between rounded-xl border border-line bg-surface px-3 py-2 text-[11px]">
+          <span className="inline-flex items-center gap-2 font-medium"><CheckCircle2 className="h-3.5 w-3.5 text-brand" />{label}</span>
+          <span className="text-muted">Paid</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function ThemeFeatureRow() {
   return (
@@ -167,12 +254,14 @@ export function ThemeFeatureRow() {
       </h2>
       <Stagger className="mt-10 grid gap-5 md:grid-cols-3" gap={90} y={18}>
         {FEATURE_ROWS.map((feature) => (
-          <article key={feature.title} data-stagger className="group rounded-3xl border border-line bg-surface p-6 shadow-soft transition-[transform,border-color] duration-300 hover:-translate-y-1 hover:border-brand/40 motion-reduce:transition-none motion-reduce:hover:translate-y-0">
-            <div aria-hidden="true" className="rounded-2xl border border-line bg-bg p-4">
-              <div className="flex h-24 items-end gap-2">
-                {feature.bars.map((height, index) => (
-                  <div key={index} className="flex-1 rounded-t-md bg-brand/80 transition-[height] duration-500 group-hover:bg-brand motion-reduce:transition-none" style={{ height: `${height}%` }} />
-                ))}
+          <article
+            key={feature.title}
+            data-stagger
+            className="group flex flex-col rounded-3xl border border-line bg-surface p-6 shadow-soft transition-[transform,border-color,box-shadow] duration-300 hover:-translate-y-1 hover:border-brand/40 hover:shadow-glow motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+          >
+            <div aria-hidden="true" className="flex min-h-[10rem] items-center justify-center rounded-2xl border border-line bg-bg p-4">
+              <div className="w-full">
+                <FeatureVisual kind={feature.visual} />
               </div>
             </div>
             <h3 className="mt-5 font-display text-lg font-semibold">{feature.title}</h3>
