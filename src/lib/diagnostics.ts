@@ -2,6 +2,7 @@ import 'server-only';
 import { decryptSecret } from './crypto';
 import { prisma } from './prisma';
 import { getFamGatewayConfig, getNowPaymentsConfig } from './settings';
+import { emailApiKey, emailFrom, emailNotConfiguredReason } from './email';
 
 export const DIAGNOSTIC_TARGETS = ['famgateway', 'nowpayments', 'pterodactyl', 'email'] as const;
 export type DiagnosticTarget = (typeof DIAGNOSTIC_TARGETS)[number];
@@ -314,13 +315,14 @@ async function checkNowPayments(): Promise<DiagnosticTargetResult> {
 }
 
 function senderAddress(): string {
-  const from = process.env.EMAIL_FROM?.trim() || 'Swappy Hosting <noreply@rainycart.host>';
+  const from = emailFrom();
   const match = from.match(/<([^>]+)>/);
   return (match ? match[1] : from).trim();
 }
 
 async function checkEmail(): Promise<DiagnosticTargetResult> {
-  const apiKey = process.env.RESEND_API_KEY?.trim();
+  // Same key resolution as the sending code: EMAIL_API_KEY first, RESEND_API_KEY as a legacy fallback.
+  const apiKey = emailApiKey();
   if (!apiKey) {
     return targetResult('email', {
       enabled: false,
@@ -329,7 +331,7 @@ async function checkEmail(): Promise<DiagnosticTargetResult> {
         check(
           'api_key',
           'not_configured',
-          'RESEND_API_KEY is not set. Transactional email is skipped until this environment variable is configured.'
+          `No email API key is set. Set EMAIL_API_KEY (or the legacy RESEND_API_KEY) in the environment. Reason: ${emailNotConfiguredReason() ?? 'unknown'}.`
         ),
       ],
     });

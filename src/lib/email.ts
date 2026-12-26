@@ -2,19 +2,19 @@ import 'server-only';
 import { escapeHtml } from './email-templates';
 import { CircuitOpenError, withCircuitBreaker } from './resilience';
 import { log } from './logger';
+import { DEFAULT_EMAIL_FROM, emailApiKey, emailApiKeySource, emailFrom, emailNotConfiguredReason } from './email-config';
+
+export { DEFAULT_EMAIL_FROM, emailApiKey, emailApiKeySource, emailFrom, emailNotConfiguredReason };
 
 export type EmailProviderName = 'resend' | 'none';
 
 function providerConfig(): { provider: EmailProviderName; apiKey: string | null; from: string } {
   const selected = (process.env.EMAIL_PROVIDER || 'resend').trim().toLowerCase();
-  const apiKey = process.env.EMAIL_API_KEY || process.env.RESEND_API_KEY || '';
+  const apiKey = emailApiKey();
   const provider: EmailProviderName = selected === 'resend' && apiKey ? 'resend' : 'none';
-  return {
-    provider,
-    apiKey: apiKey || null,
-    from: process.env.EMAIL_FROM || 'Swappy Hosting <onboarding@resend.dev>',
-  };
+  return { provider, apiKey, from: emailFrom() };
 }
+
 
 export function emailConfigured(): boolean {
   return providerConfig().provider !== 'none';
@@ -36,8 +36,9 @@ export async function sendEmail(input: { to: string; subject: string; html: stri
 }> {
   const config = providerConfig();
   if (config.provider === 'none' || !config.apiKey) {
-    log('warn', 'email.not_configured', { subject: input.subject });
-    return { delivered: false, provider: 'none', error: 'EMAIL_API_KEY is not configured.' };
+    const reason = emailNotConfiguredReason() ?? 'provider unavailable';
+    log('warn', 'email.not_configured', { subject: input.subject, reason });
+    return { delivered: false, provider: 'none', error: `Email is not configured: ${reason}.` };
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10_000);
@@ -59,8 +60,14 @@ export async function sendEmail(input: { to: string; subject: string; html: stri
           cache: 'no-store',
         });
         if (!response.ok) {
-          const body = await response.text();
-          log('error', 'email.provider_rejected', { status: response.status, body: body.slice(0, 300), subject: input.subject });
+          // Log Resend's error name and message only. The raw body and the API key are never logged.
+          const detail = await readProviderError(response, config.apiKey);
+          log('error', 'email.provider_rejected', {
+            status: response.status,
+            providerError: detail.name,
+            providerMessage: detail.message,
+            subject: input.subject,
+          });
           return { delivered: false, provider: 'resend', error: `Email provider returned HTTP ${response.status}` };
         }
         return { delivered: true, provider: 'resend' };
@@ -69,10 +76,24 @@ export async function sendEmail(input: { to: string; subject: string; html: stri
     );
   } catch (error) {
     const message = error instanceof CircuitOpenError ? error.message : error instanceof Error && error.name === 'AbortError' ? 'Email provider timed out.' : 'Email delivery failed.';
-    log('error', 'email.delivery_failed', { subject: input.subject, error: message });
+    log('error', 'email.delivery_failed', { subject: input.subject, reason: message });
     return { delivered: false, provider: 'resend', error: message };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/** Extracts Resend's short error name and message from a failed response. Never returns the raw body. */
+async function readProviderError(response: Response, apiKey: string | null): Promise<{ name?: string; message?: string }> {
+  try {
+    const parsed = (await response.json()) as { name?: unknown; message?: unknown };
+    const scrub = (value: string) => (apiKey ? value.split(apiKey).join('[redacted]') : value).slice(0, 200);
+    return {
+      name: typeof parsed.name === 'string' ? scrub(parsed.name).slice(0, 80) : undefined,
+      message: typeof parsed.message === 'string' ? scrub(parsed.message) : undefined,
+    };
+  } catch {
+    return {};
   }
 }
 

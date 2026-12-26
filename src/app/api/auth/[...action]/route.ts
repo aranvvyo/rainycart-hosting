@@ -24,7 +24,7 @@ import { CURRENCY_CODES } from '@/lib/constants';
 import { generateTotpSecret, otpauthUrl, totpCode, verifyTotp } from '@/lib/totp';
 import { notify } from '@/lib/notifications';
 import { recordLoginEvent } from '@/lib/admin-team';
-import { logError } from '@/lib/logger';
+import { log, logError } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -321,7 +321,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           const token = await issueVerificationToken(user.id, 'RESET_PASSWORD', 60 * 60 * 1000);
           const link = `${appUrl(request)}/reset-password?token=${token}`;
           const mail = passwordResetEmail(link);
-          await sendEmail({ to: user.email, subject: mail.subject, html: mail.html, text: mail.text });
+          const delivery = await sendEmail({ to: user.email, subject: mail.subject, html: mail.html, text: mail.text });
+          // The reset link itself is never logged. The response stays identical so accounts are not revealed.
+          if (!delivery.delivered) log('warn', 'auth.reset_email_not_delivered', { provider: delivery.provider, reason: delivery.error });
           if (canRevealDevToken()) devResetUrl = link;
         }
         return ok({ message: 'If an account exists for that email, a reset link has been sent.', devResetUrl });
