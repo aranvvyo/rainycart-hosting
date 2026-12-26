@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import {
-  Activity, BadgePercent, BarChart3, Bell, Bitcoin, Boxes, CircleDollarSign, CreditCard, FileText, Gamepad2, Gift, Globe2, LayoutDashboard, LifeBuoy, ListTree, Package, Plug, ReceiptText, RefreshCw, Server, Settings, ShieldCheck, Tag, Ticket, Users, Wallet, Webhook, Code2,
+  Activity, BadgePercent, BarChart3, Bell, Bitcoin, Boxes, CircleDollarSign, CreditCard, FileText, Gamepad2, Gift, Globe2, HeartPulse, LayoutDashboard, LifeBuoy, ListTree, Package, Plug, ReceiptText, RefreshCw, Server, Settings, ShieldCheck, Tag, Ticket, Undo2, UserCog, Users, Wallet, Webhook, Code2,
 } from 'lucide-react';
 import { AppShell, type ShellNavGroup, type ShellNavItem, type ShellUser } from '@/components/app-shell';
 
@@ -12,6 +12,7 @@ const groups: (ShellNavGroup & { items: (ShellNavItem & { perm?: string })[] })[
     items: [
       { href: '/admin', label: 'Overview', icon: LayoutDashboard },
       { href: '/admin/customers', label: 'Customers', icon: Users, perm: 'customers.manage' },
+      { href: '/admin/team', label: 'Team & Access', icon: UserCog, perm: 'admins.manage' },
       { href: '/admin/orders', label: 'Orders', icon: Boxes, perm: 'orders.manage' },
       { href: '/admin/products', label: 'Products', icon: Package, perm: 'products.manage' },
     ],
@@ -32,9 +33,11 @@ const groups: (ShellNavGroup & { items: (ShellNavItem & { perm?: string })[] })[
       { href: '/admin/crypto', label: 'Cryptocurrency', icon: Bitcoin, perm: 'payments.manage' },
       { href: '/admin/currency', label: 'Currency Rates', icon: CircleDollarSign, perm: 'settings.manage' },
       { href: '/admin/transactions', label: 'Transactions', icon: ReceiptText, perm: 'payments.manage' },
+      { href: '/admin/refunds', label: 'Refunds', icon: Undo2, perm: 'orders.manage' },
       { href: '/admin/invoices', label: 'Invoices', icon: FileText, perm: 'invoices.manage' },
       { href: '/admin/coupons', label: 'Coupons', icon: Tag, perm: 'coupons.manage' },
       { href: '/admin/wallets', label: 'Wallets', icon: Wallet, perm: 'wallets.manage' },
+      { href: '/admin/withdrawals', label: 'Deposits & Withdrawals', icon: Wallet, perm: 'wallets.manage' },
     ],
   },
   {
@@ -49,6 +52,7 @@ const groups: (ShellNavGroup & { items: (ShellNavItem & { perm?: string })[] })[
   {
     title: 'Observability',
     items: [
+      { href: '/admin/health', label: 'Service Health', icon: HeartPulse, perm: 'logs.view' },
       { href: '/admin/api-logs', label: 'API Logs', icon: Code2, perm: 'logs.view' },
       { href: '/admin/webhooks', label: 'Webhooks', icon: Webhook, perm: 'logs.view' },
       { href: '/admin/activity', label: 'Activity Logs', icon: Activity, perm: 'logs.view' },

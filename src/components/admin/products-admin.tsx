@@ -13,7 +13,7 @@ export interface ProductConfigRow { id: string; name: string; cpuCores: number; 
 export interface ProductAddonRow { id: string; name: string; description: string | null; priceUsd: number; isActive: boolean }
 export interface ProductAdminRow {
   id: string; slug: string; name: string; category: string; tagline: string; description: string;
-  basePriceUsd: number; setupFeeUsd: number; fulfillment: string; supplierId: string | null; supplierCostUsd: number | null;
+  basePriceUsd: number; setupFeeUsd: number; resellerPriceUsd: number | null; regionalPricing: Record<string, number>; fulfillment: string; supplierId: string | null; supplierCostUsd: number | null;
   pterodactylPanelId: string | null; pterodactylLocationId: number | null; pterodactylNestId: number | null; eggId: number | null;
   locations: string[]; operatingSystems: string[]; features: string[]; isActive: boolean; isFeatured: boolean; sortOrder: number;
   configurations: ProductConfigRow[]; addons: ProductAddonRow[];
@@ -119,6 +119,8 @@ export function ProductEditor({ product, panels, suppliers }: { product?: Produc
     description: product?.description ?? '',
     basePriceUsd: product ? String(product.basePriceUsd) : '10',
     setupFeeUsd: product ? String(product.setupFeeUsd) : '0',
+    resellerPriceUsd: product?.resellerPriceUsd !== null && product?.resellerPriceUsd !== undefined ? String(product.resellerPriceUsd) : '',
+    regionalPricing: product ? Object.entries(product.regionalPricing ?? {}).map(([code, value]) => `${code}:${value}`).join('\n') : '',
     fulfillment: product?.fulfillment ?? 'MANUAL',
     supplierId: product?.supplierId ?? '',
     supplierCostUsd: product?.supplierCostUsd !== null && product?.supplierCostUsd !== undefined ? String(product.supplierCostUsd) : '',
@@ -150,6 +152,8 @@ export function ProductEditor({ product, panels, suppliers }: { product?: Produc
         description: form.description.trim(),
         basePriceUsd: Number(form.basePriceUsd),
         setupFeeUsd: Number(form.setupFeeUsd || 0),
+        resellerPriceUsd: form.resellerPriceUsd.trim() === '' ? null : Number(form.resellerPriceUsd),
+        regionalPricing: Object.fromEntries(form.regionalPricing.split(/[\n,]/).map((line) => line.split(':').map((part) => part.trim())).filter(([code, value]) => code && value && Number.isFinite(Number(value))).map(([code, value]) => [code.toUpperCase(), Number(value)])),
         fulfillment: form.fulfillment,
         supplierId: form.supplierId || null,
         supplierCostUsd: form.supplierCostUsd === '' ? null : Number(form.supplierCostUsd),
@@ -222,6 +226,8 @@ export function ProductEditor({ product, panels, suppliers }: { product?: Produc
           <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="p-fulfilment">Fulfilment *</label><select id="p-fulfilment" className="input-base" value={form.fulfillment} onChange={(event) => setForm({ ...form, fulfillment: event.target.value })}><option value="MANUAL">Manual (admin activates after setup)</option><option value="PTERODACTYL">Pterodactyl (automated)</option><option value="SUPPLIER">Supplier (requires verified API driver)</option></select></div>
           <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="p-base">Base price per month (USD) *</label><input id="p-base" type="number" min={0} step="0.01" className="input-base" value={form.basePriceUsd} onChange={(event) => setForm({ ...form, basePriceUsd: event.target.value })} required /></div>
           <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="p-setup">Setup fee (USD)</label><input id="p-setup" type="number" min={0} step="0.01" className="input-base" value={form.setupFeeUsd} onChange={(event) => setForm({ ...form, setupFeeUsd: event.target.value })} /></div>
+          <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="p-reseller">Reseller price per month (USD, optional)</label><input id="p-reseller" type="number" min={0} step="0.01" className="input-base" value={form.resellerPriceUsd} onChange={(event) => setForm({ ...form, resellerPriceUsd: event.target.value })} placeholder="Leave blank to use wholesale discount" /></div>
+          <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="p-regional">Regional price overrides (one per line, e.g. INR:499)</label><textarea id="p-regional" className="input-base min-h-[46px] py-2 font-mono text-xs" value={form.regionalPricing} onChange={(event) => setForm({ ...form, regionalPricing: event.target.value })} placeholder={'INR:499\nEUR:9.99'} /></div>
           <div className="sm:col-span-2"><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="p-tagline">Tagline</label><input id="p-tagline" className="input-base" value={form.tagline} onChange={(event) => setForm({ ...form, tagline: event.target.value })} maxLength={200} /></div>
           <div className="sm:col-span-2"><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="p-desc">Description</label><textarea id="p-desc" className="input-base min-h-[100px] py-3" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} maxLength={5000} /></div>
           <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="p-locations">Locations (one per line)</label><textarea id="p-locations" className="input-base min-h-[90px] py-2 font-mono text-xs" value={form.locations} onChange={(event) => setForm({ ...form, locations: event.target.value })} placeholder={'Mumbai, India\nSingapore'} /></div>

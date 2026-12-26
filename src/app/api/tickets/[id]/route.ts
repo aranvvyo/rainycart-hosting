@@ -4,12 +4,14 @@ import { getCurrentUser, verifyCsrf } from '@/lib/auth';
 import { audit, fail, getClientIp, ok, rateLimit, tooMany } from '@/lib/http';
 import { notifyStaff } from '@/lib/notifications';
 import { prisma } from '@/lib/prisma';
+import { parseTicketAttachment } from '@/lib/ticket-files';
 
 export const dynamic = 'force-dynamic';
 
 const schema = z.object({
   action: z.enum(['reply', 'close']),
   message: z.string().trim().max(5000).optional(),
+  attachment: z.unknown().optional(),
 });
 
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -33,8 +35,14 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
 
   const body = parsed.data.message?.trim() ?? '';
   if (body.length < 2) return fail('Write a reply before sending.', 422);
+  let attachment;
+  try {
+    attachment = parseTicketAttachment(parsed.data.attachment);
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : 'Invalid attachment.', 422);
+  }
   await prisma.$transaction([
-    prisma.ticketMessage.create({ data: { ticketId: ticket.id, userId: user.id, isStaff: false, body } }),
+    prisma.ticketMessage.create({ data: { ticketId: ticket.id, userId: user.id, isStaff: false, isInternal: false, body, ...(attachment ? { attachmentName: attachment.name, attachmentMime: attachment.mime, attachmentSize: attachment.size, attachmentData: new Uint8Array(attachment.data) } : {}) } }),
     prisma.supportTicket.update({ where: { id: ticket.id }, data: { status: 'OPEN' } }),
   ]);
   if (ticket.assignedToId) {

@@ -12,7 +12,7 @@ const env = (overrides: Record<string, string | undefined> = {}) =>
     OTP_FALLBACK_CODE: '271403',
     OTP_FALLBACK_EXPIRES_AT: future,
     ...overrides,
-  }) as NodeJS.ProcessEnv;
+  }) as unknown as NodeJS.ProcessEnv;
 const customer = { email: EMAIL, isStaff: false, status: 'PENDING' };
 
 test('config is null unless explicitly enabled and fully valid', () => {

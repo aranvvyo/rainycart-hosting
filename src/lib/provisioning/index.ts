@@ -78,7 +78,15 @@ export async function provisionOrder(orderId: string): Promise<ProvisionResult> 
     } else {
       // Supplier adapters: only implemented drivers are called. Unverified drivers never simulate success.
       const supplier = service.supplierId ? await prisma.supplier.findUnique({ where: { id: service.supplierId } }) : null;
-      const adapter = getSupplierAdapter(supplier);
+      let adapter = getSupplierAdapter(supplier);
+      // If the primary supplier cannot run automatically, try its configured fallback supplier.
+      if (adapter.mode === 'manual' && supplier?.fallbackSupplierId) {
+        const fallback = await prisma.supplier.findUnique({ where: { id: supplier.fallbackSupplierId } });
+        if (fallback && fallback.isActive && fallback.autoProvision) {
+          const fallbackAdapter = getSupplierAdapter(fallback);
+          if (fallbackAdapter.mode === 'automated') adapter = fallbackAdapter;
+        }
+      }
       if (adapter.mode === 'manual') {
         manualPending = true;
         await prisma.hostingService.update({ where: { id: service.id }, data: { configuration: { ...config, fulfillment: 'MANUAL', supplierDriver: adapter.driver } as object } });

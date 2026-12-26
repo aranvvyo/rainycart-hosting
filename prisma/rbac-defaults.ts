@@ -12,6 +12,7 @@ export const ROLES: { key: string; name: string; description: string; isStaff: b
 
 export const PERMISSIONS: Record<string, string> = {
   'admin.access': 'Open the admin control center',
+  'admins.manage': 'Invite, activate, suspend and revoke administrator accounts',
   'customers.manage': 'View and manage customer accounts',
   'products.manage': 'Create and edit products, plans and pricing',
   'suppliers.manage': 'Configure suppliers and Pterodactyl panels',

@@ -5,6 +5,7 @@ import { audit, fail, getClientIp, ok, rateLimit, tooMany } from '@/lib/http';
 import { notifyStaff } from '@/lib/notifications';
 import { prisma } from '@/lib/prisma';
 import { generateTicketNumber, TICKET_DEPARTMENTS, TICKET_PRIORITIES } from '@/lib/tickets';
+import { parseTicketAttachment } from '@/lib/ticket-files';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,6 +15,7 @@ const schema = z.object({
   priority: z.enum(TICKET_PRIORITIES).default('MEDIUM'),
   serviceId: z.string().optional().nullable(),
   message: z.string().trim().min(10, 'Describe the issue in at least 10 characters.').max(5000),
+  attachment: z.unknown().optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -32,6 +34,12 @@ export async function POST(request: NextRequest) {
     serviceId = owned.id;
   }
 
+  let attachment;
+  try {
+    attachment = parseTicketAttachment(parsed.data.attachment);
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : 'Invalid attachment.', 422);
+  }
   const ticket = await prisma.supportTicket.create({
     data: {
       ticketNumber: generateTicketNumber(),
@@ -41,7 +49,7 @@ export async function POST(request: NextRequest) {
       priority: parsed.data.priority,
       status: 'OPEN',
       serviceId,
-      messages: { create: { userId: user.id, isStaff: false, body: parsed.data.message } },
+      messages: { create: { userId: user.id, isStaff: false, body: parsed.data.message, ...(attachment ? { attachmentName: attachment.name, attachmentMime: attachment.mime, attachmentSize: attachment.size, attachmentData: new Uint8Array(attachment.data) } : {}) } },
     },
   });
   await notifyStaff({

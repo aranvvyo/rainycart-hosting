@@ -124,6 +124,17 @@ enum TicketStatus {
   CLOSED
 }
 
+enum RefundStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum RefundMethod {
+  WALLET
+  ORIGINAL
+}
+
 enum TicketPriority {
   LOW
   MEDIUM
@@ -198,14 +209,15 @@ enum LedgerDirection {
 }
 
 model Role {
-  id          String           @id @default(cuid())
-  key         String           @unique
-  name        String
-  description String?
-  isStaff     Boolean          @default(false)
-  createdAt   DateTime         @default(now())
-  users       User[]
-  permissions RolePermission[]
+  id           String           @id @default(cuid())
+  key          String           @unique
+  name         String
+  description  String?
+  isStaff      Boolean          @default(false)
+  createdAt    DateTime         @default(now())
+  users        User[]
+  permissions  RolePermission[]
+  adminInvites AdminInvite[]
 }
 
 model Permission {
@@ -225,48 +237,117 @@ model RolePermission {
 }
 
 model User {
-  id                     String        @id @default(cuid())
-  name                   String
-  email                  String        @unique
-  passwordHash           String
-  phone                  String?
-  country                String?
-  currency               Currency      @default(USD)
-  status                 UserStatus    @default(ACTIVE)
-  emailVerifiedAt        DateTime?
-  twoFactorEnabled       Boolean       @default(false)
-  twoFactorSecret        String?
-  roleId                 String
-  role                   Role          @relation(fields: [roleId], references: [id])
-  createdAt              DateTime      @default(now())
-  updatedAt              DateTime      @updatedAt
-  lastLoginAt            DateTime?
+  id               String     @id @default(cuid())
+  name             String
+  email            String     @unique
+  passwordHash     String
+  phone            String?
+  country          String?
+  currency         Currency   @default(USD)
+  status           UserStatus @default(ACTIVE)
+  emailVerifiedAt  DateTime?
+  twoFactorEnabled Boolean    @default(false)
+  twoFactorSecret  String?
+  roleId           String
+  role             Role       @relation(fields: [roleId], references: [id])
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+  lastLoginAt      DateTime?
 
-  sessions               Session[]
-  verificationTokens     VerificationToken[]
-  emailOtps              EmailOtp[]
-  orders                 Order[]
-  invoices               Invoice[]
-  payments               Payment[]
-  wallet                 Wallet?
-  walletTransactions     WalletTransaction[] @relation("WalletTxUser")
-  walletAdjustments      WalletTransaction[] @relation("WalletTxActor")
-  services               HostingService[]
-  tickets                SupportTicket[]     @relation("TicketOwner")
-  assignedTickets        SupportTicket[]     @relation("TicketAssignee")
-  ticketMessages         TicketMessage[]
-  notifications          Notification[]
-  auditLogs              AuditLog[]
-  reseller               Reseller?
-  affiliate              Affiliate?
-  referredBy             Referral?           @relation("ReferredUser")
-  renewals               Renewal[]
-  createdCoupons         Coupon[]            @relation("CouponCreator")
-  createdJobs            BackgroundJob[]     @relation("JobCreator")
-  withdrawals            WalletWithdrawal[]
+  sessions           Session[]
+  verificationTokens VerificationToken[]
+  emailOtps          EmailOtp[]
+  orders             Order[]
+  invoices           Invoice[]
+  payments           Payment[]
+  wallet             Wallet?
+  walletTransactions WalletTransaction[] @relation("WalletTxUser")
+  walletAdjustments  WalletTransaction[] @relation("WalletTxActor")
+  services           HostingService[]
+  tickets            SupportTicket[]     @relation("TicketOwner")
+  assignedTickets    SupportTicket[]     @relation("TicketAssignee")
+  ticketMessages     TicketMessage[]
+  notifications      Notification[]
+  auditLogs          AuditLog[]
+  reseller           Reseller?
+  affiliate          Affiliate?
+  referredBy         Referral?           @relation("ReferredUser")
+  renewals           Renewal[]
+  createdCoupons     Coupon[]            @relation("CouponCreator")
+  createdJobs        BackgroundJob[]     @relation("JobCreator")
+  withdrawals        WalletWithdrawal[]
+  adminInvitesSent   AdminInvite[]       @relation("AdminInviteInviter")
+  refundRequests     RefundRequest[]     @relation("RefundRequester")
+  refundsProcessed   RefundRequest[]     @relation("RefundProcessor")
+  loginEvents        LoginEvent[]
 
   @@index([roleId])
   @@index([status])
+}
+
+/// One-time invitation for a staff account. Only a SHA-256 hash of the token is stored.
+model AdminInvite {
+  id          String    @id @default(cuid())
+  email       String
+  name        String
+  roleId      String
+  role        Role      @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  tokenHash   String    @unique
+  status      String    @default("PENDING")
+  invitedById String?
+  invitedBy   User?     @relation("AdminInviteInviter", fields: [invitedById], references: [id], onDelete: SetNull)
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([email, status])
+  @@index([status, expiresAt])
+}
+
+/// Sign-in history for customers and administrators, including failed attempts.
+model LoginEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  email     String
+  actor     String   @default("CUSTOMER")
+  success   Boolean  @default(false)
+  reason    String?
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([email, createdAt])
+  @@index([actor, success, createdAt])
+  @@index([userId, createdAt])
+}
+
+/// Customer- or admin-initiated refund request. Approved amounts can never exceed captured funds.
+model RefundRequest {
+  id              String       @id @default(cuid())
+  refundNumber    String       @unique
+  userId          String
+  user            User         @relation("RefundRequester", fields: [userId], references: [id], onDelete: Restrict)
+  orderId         String
+  order           Order        @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  paymentId       String?
+  amountMinor     BigInt
+  amountUsd       Decimal      @db.Decimal(14, 2)
+  currency        Currency     @default(USD)
+  reason          String
+  status          RefundStatus @default(PENDING)
+  method          RefundMethod @default(WALLET)
+  adminNote       String?
+  processedById   String?
+  processedBy     User?        @relation("RefundProcessor", fields: [processedById], references: [id], onDelete: SetNull)
+  processedAt     DateTime?
+  ledgerReference String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([orderId, status])
+  @@index([status, createdAt])
 }
 
 model Session {
@@ -325,62 +406,64 @@ model Settings {
 }
 
 model CurrencyRate {
-  currency          Currency        @id
-  rateFromUsd       Decimal         @db.Decimal(18, 8)
-  source            String          @default("AUTO")
-  manualOverride    Boolean         @default(false)
-  marginPercent     Decimal?        @db.Decimal(6, 3)
+  currency          Currency  @id
+  rateFromUsd       Decimal   @db.Decimal(18, 8)
+  source            String    @default("AUTO")
+  manualOverride    Boolean   @default(false)
+  marginPercent     Decimal?  @db.Decimal(6, 3)
   providerUpdatedAt DateTime?
-  fetchedAt         DateTime        @default(now())
-  updatedAt         DateTime        @updatedAt
+  fetchedAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 }
 
 model CurrencySettings {
-  id           Int       @id @default(1)
-  baseCurrency Currency  @default(USD)
-  marginPercent Decimal  @default(2.0) @db.Decimal(6, 3)
-  autoSync     Boolean   @default(true)
-  lastSyncedAt DateTime?
+  id            Int       @id @default(1)
+  baseCurrency  Currency  @default(USD)
+  marginPercent Decimal   @default(2.0) @db.Decimal(6, 3)
+  autoSync      Boolean   @default(true)
+  lastSyncedAt  DateTime?
   lastSyncError String?
-  updatedAt    DateTime  @updatedAt
+  updatedAt     DateTime  @updatedAt
 }
 
 model Product {
-  id              String           @id @default(cuid())
-  slug            String           @unique
-  name            String
-  category        ProductCategory
-  tagline         String
-  description     String
-  features        Json             @default("[]")
-  basePriceUsd    Decimal          @db.Decimal(12, 2)
-  setupFeeUsd     Decimal          @default(0) @db.Decimal(12, 2)
-  billingDiscounts Json            @default("{}")
-  supportedCycles String[]         @default(["MONTHLY", "QUARTERLY", "SEMIANNUAL", "ANNUAL"])
-  locations       Json             @default("[]")
-  operatingSystems Json            @default("[]")
-  specs           Json             @default("{}")
-  stock           Int?
-  isActive        Boolean          @default(true)
-  isFeatured      Boolean          @default(false)
-  sortOrder       Int              @default(0)
-  fulfillment     FulfillmentType  @default(MANUAL)
-  supplierId      String?
-  supplier        Supplier?        @relation(fields: [supplierId], references: [id], onDelete: SetNull)
-  supplierProductId String?
-  supplierCostUsd Decimal?         @db.Decimal(12, 2)
-  pterodactylPanelId String?
-  pterodactylPanel  PterodactylPanel? @relation(fields: [pterodactylPanelId], references: [id], onDelete: SetNull)
+  id                    String            @id @default(cuid())
+  slug                  String            @unique
+  name                  String
+  category              ProductCategory
+  tagline               String
+  description           String
+  features              Json              @default("[]")
+  basePriceUsd          Decimal           @db.Decimal(12, 2)
+  setupFeeUsd           Decimal           @default(0) @db.Decimal(12, 2)
+  billingDiscounts      Json              @default("{}")
+  supportedCycles       String[]          @default(["MONTHLY", "QUARTERLY", "SEMIANNUAL", "ANNUAL"])
+  locations             Json              @default("[]")
+  operatingSystems      Json              @default("[]")
+  specs                 Json              @default("{}")
+  stock                 Int?
+  isActive              Boolean           @default(true)
+  isFeatured            Boolean           @default(false)
+  sortOrder             Int               @default(0)
+  fulfillment           FulfillmentType   @default(MANUAL)
+  supplierId            String?
+  supplier              Supplier?         @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  supplierProductId     String?
+  supplierCostUsd       Decimal?          @db.Decimal(12, 2)
+  resellerPriceUsd      Decimal?          @db.Decimal(12, 2)
+  regionalPricing       Json              @default("{}")
+  pterodactylPanelId    String?
+  pterodactylPanel      PterodactylPanel? @relation(fields: [pterodactylPanelId], references: [id], onDelete: SetNull)
   pterodactylLocationId Int?
   pterodactylNestId     Int?
   eggId                 Int?
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
 
-  configurations  ProductConfiguration[]
-  addons          ProductAddon[]
-  orderItems      OrderItem[]
-  services        HostingService[]
+  configurations ProductConfiguration[]
+  addons         ProductAddon[]
+  orderItems     OrderItem[]
+  services       HostingService[]
 
   @@index([category, isActive])
   @@index([supplierId])
@@ -389,120 +472,127 @@ model Product {
 }
 
 model ProductConfiguration {
-  id            String   @id @default(cuid())
+  id            String  @id @default(cuid())
   productId     String
-  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product       Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   name          String
-  cpuCores      Decimal  @db.Decimal(5, 2)
+  cpuCores      Decimal @db.Decimal(5, 2)
   memoryMb      Int
   diskMb        Int
   bandwidthTb   Int
-  priceDeltaUsd Decimal  @default(0) @db.Decimal(12, 2)
-  isDefault     Boolean  @default(false)
-  sortOrder     Int      @default(0)
+  priceDeltaUsd Decimal @default(0) @db.Decimal(12, 2)
+  isDefault     Boolean @default(false)
+  sortOrder     Int     @default(0)
 
   @@index([productId])
 }
 
 model ProductAddon {
-  id          String   @id @default(cuid())
+  id          String  @id @default(cuid())
   productId   String
-  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product     Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   name        String
   description String?
-  priceUsd    Decimal  @db.Decimal(12, 2)
-  isActive    Boolean  @default(true)
-  sortOrder   Int      @default(0)
+  priceUsd    Decimal @db.Decimal(12, 2)
+  isActive    Boolean @default(true)
+  sortOrder   Int     @default(0)
 
   @@index([productId])
 }
 
 model Supplier {
-  id                 String         @id @default(cuid())
-  name               String
-  slug               String         @unique
-  driver             SupplierDriver @default(MANUAL)
-  baseUrl            String?
+  id                   String           @id @default(cuid())
+  name                 String
+  slug                 String           @unique
+  driver               SupplierDriver   @default(MANUAL)
+  baseUrl              String?
   credentialsEncrypted String?
-  notes              String?
-  isActive           Boolean        @default(false)
-  autoProvision      Boolean        @default(false)
-  lastTestedAt       DateTime?
-  lastStatus         String?
-  lastError          String?
-  createdAt          DateTime       @default(now())
-  updatedAt          DateTime       @updatedAt
-  products           Product[]
-  services           HostingService[]
+  notes                String?
+  isActive             Boolean          @default(false)
+  autoProvision        Boolean          @default(false)
+  lastTestedAt         DateTime?
+  lastStatus           String?
+  lastError            String?
+  priority             Int              @default(100)
+  fallbackSupplierId   String?
+  fallbackSupplier     Supplier?        @relation("SupplierFallback", fields: [fallbackSupplierId], references: [id], onDelete: SetNull)
+  fallbackOf           Supplier[]       @relation("SupplierFallback")
+  responseTimeMs       Int?
+  successCount         Int              @default(0)
+  errorCount           Int              @default(0)
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  products             Product[]
+  services             HostingService[]
 }
 
 model PterodactylPanel {
-  id                    String    @id @default(cuid())
-  name                  String
-  baseUrl               String    @unique
+  id                      String                     @id @default(cuid())
+  name                    String
+  baseUrl                 String                     @unique
   applicationKeyEncrypted String
-  clientKeyEncrypted    String?
-  clientKeyNote         String?
-  isActive              Boolean   @default(true)
-  lastTestedAt          DateTime?
-  lastStatus            String?
-  lastError             String?
-  locationsJson         Json      @default("[]")
-  nodesJson             Json      @default("[]")
-  nestsJson             Json      @default("[]")
-  eggsJson              Json      @default("[]")
-  syncedAt              DateTime?
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
-  products              Product[]
-  services              HostingService[]
-  mappings              PterodactylServerMapping[]
+  clientKeyEncrypted      String?
+  clientKeyNote           String?
+  isActive                Boolean                    @default(true)
+  lastTestedAt            DateTime?
+  lastStatus              String?
+  lastError               String?
+  locationsJson           Json                       @default("[]")
+  nodesJson               Json                       @default("[]")
+  nestsJson               Json                       @default("[]")
+  eggsJson                Json                       @default("[]")
+  syncedAt                DateTime?
+  createdAt               DateTime                   @default(now())
+  updatedAt               DateTime                   @updatedAt
+  products                Product[]
+  services                HostingService[]
+  mappings                PterodactylServerMapping[]
 }
 
 model HostingService {
-  id                   String         @id @default(cuid())
-  userId               String
-  user                 User           @relation(fields: [userId], references: [id], onDelete: Restrict)
-  productId            String?
-  product              Product?       @relation(fields: [productId], references: [id], onDelete: SetNull)
-  orderId              String?
-  order                Order?         @relation(fields: [orderId], references: [id], onDelete: SetNull)
-  resellerId           String?
-  reseller             Reseller?      @relation(fields: [resellerId], references: [id], onDelete: SetNull)
-  customerEmail        String?
-  name                 String
-  type                 ProductCategory
-  status               ServiceStatus  @default(PENDING)
-  supplierId           String?
-  supplier             Supplier?      @relation(fields: [supplierId], references: [id], onDelete: SetNull)
-  pterodactylPanelId   String?
-  pterodactylPanel     PterodactylPanel? @relation(fields: [pterodactylPanelId], references: [id], onDelete: SetNull)
-  externalId           String?
-  externalIdentifier   String?
-  ipAddress            String?
-  hostname             String?
-  location             String?
-  operatingSystem      String?
-  cpuCores             Decimal        @default(0) @db.Decimal(5, 2)
-  memoryMb            Int             @default(0)
-  diskMb              Int             @default(0)
-  bandwidthTb         Int             @default(0)
-  billingCycle         BillingCycle   @default(MONTHLY)
-  price                Decimal        @db.Decimal(12, 2)
-  currency             Currency       @default(USD)
-  configuration        Json           @default("{}")
-  credentialsEncrypted String?
-  nextDueAt            DateTime?
-  provisionedAt        DateTime?
-  suspendedAt          DateTime?
+  id                      String                    @id @default(cuid())
+  userId                  String
+  user                    User                      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  productId               String?
+  product                 Product?                  @relation(fields: [productId], references: [id], onDelete: SetNull)
+  orderId                 String?
+  order                   Order?                    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  resellerId              String?
+  reseller                Reseller?                 @relation(fields: [resellerId], references: [id], onDelete: SetNull)
+  customerEmail           String?
+  name                    String
+  type                    ProductCategory
+  status                  ServiceStatus             @default(PENDING)
+  supplierId              String?
+  supplier                Supplier?                 @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  pterodactylPanelId      String?
+  pterodactylPanel        PterodactylPanel?         @relation(fields: [pterodactylPanelId], references: [id], onDelete: SetNull)
+  externalId              String?
+  externalIdentifier      String?
+  ipAddress               String?
+  hostname                String?
+  location                String?
+  operatingSystem         String?
+  cpuCores                Decimal                   @default(0) @db.Decimal(5, 2)
+  memoryMb                Int                       @default(0)
+  diskMb                  Int                       @default(0)
+  bandwidthTb             Int                       @default(0)
+  billingCycle            BillingCycle              @default(MONTHLY)
+  price                   Decimal                   @db.Decimal(12, 2)
+  currency                Currency                  @default(USD)
+  configuration           Json                      @default("{}")
+  credentialsEncrypted    String?
+  nextDueAt               DateTime?
+  provisionedAt           DateTime?
+  suspendedAt             DateTime?
   cancellationRequestedAt DateTime?
-  lastMetrics          Json?
-  lastSyncedAt         DateTime?
-  createdAt            DateTime       @default(now())
-  updatedAt            DateTime       @updatedAt
-  invoiceId            String?
-  renewals             Renewal[]
-  pterodactylMapping   PterodactylServerMapping?
+  lastMetrics             Json?
+  lastSyncedAt            DateTime?
+  createdAt               DateTime                  @default(now())
+  updatedAt               DateTime                  @updatedAt
+  invoiceId               String?
+  renewals                Renewal[]
+  pterodactylMapping      PterodactylServerMapping?
 
   @@index([userId, status])
   @@index([status, nextDueAt])
@@ -510,64 +600,65 @@ model HostingService {
 }
 
 model PterodactylServerMapping {
-  id                 String           @id @default(cuid())
-  serviceId          String           @unique
-  service            HostingService   @relation(fields: [serviceId], references: [id], onDelete: Cascade)
-  panelId            String
-  panel              PterodactylPanel @relation(fields: [panelId], references: [id], onDelete: Cascade)
+  id                  String           @id @default(cuid())
+  serviceId           String           @unique
+  service             HostingService   @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  panelId             String
+  panel               PterodactylPanel @relation(fields: [panelId], references: [id], onDelete: Cascade)
   pterodactylServerId Int
-  serverIdentifier   String
-  serverUuid         String
-  externalUserId     Int
-  externalUserEmail  String?
-  allocationId       Int
-  createdAt          DateTime         @default(now())
-  updatedAt          DateTime         @updatedAt
+  serverIdentifier    String
+  serverUuid          String
+  externalUserId      Int
+  externalUserEmail   String?
+  allocationId        Int
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
 
   @@index([panelId])
 }
 
 model Order {
-  id                    String       @id @default(cuid())
-  orderNumber           String       @unique
+  id                    String      @id @default(cuid())
+  orderNumber           String      @unique
   userId                String
-  user                  User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user                  User        @relation(fields: [userId], references: [id], onDelete: Restrict)
   resellerId            String?
-  reseller              Reseller?    @relation(fields: [resellerId], references: [id], onDelete: SetNull)
-  status                OrderStatus  @default(PENDING_PAYMENT)
+  reseller              Reseller?   @relation(fields: [resellerId], references: [id], onDelete: SetNull)
+  status                OrderStatus @default(PENDING_PAYMENT)
   currency              Currency
-  subtotal              Decimal      @db.Decimal(14, 2)
-  discount              Decimal      @default(0) @db.Decimal(14, 2)
-  tax                   Decimal      @default(0) @db.Decimal(14, 2)
-  total                 Decimal      @db.Decimal(14, 2)
-  baseSubtotalUsd       Decimal      @db.Decimal(14, 2)
-  baseDiscountUsd       Decimal      @default(0) @db.Decimal(14, 2)
-  baseTaxUsd            Decimal      @default(0) @db.Decimal(14, 2)
-  baseTotalUsd          Decimal      @db.Decimal(14, 2)
-  exchangeRate          Decimal      @db.Decimal(18, 8)
+  subtotal              Decimal     @db.Decimal(14, 2)
+  discount              Decimal     @default(0) @db.Decimal(14, 2)
+  tax                   Decimal     @default(0) @db.Decimal(14, 2)
+  total                 Decimal     @db.Decimal(14, 2)
+  baseSubtotalUsd       Decimal     @db.Decimal(14, 2)
+  baseDiscountUsd       Decimal     @default(0) @db.Decimal(14, 2)
+  baseTaxUsd            Decimal     @default(0) @db.Decimal(14, 2)
+  baseTotalUsd          Decimal     @db.Decimal(14, 2)
+  exchangeRate          Decimal     @db.Decimal(18, 8)
   couponId              String?
-  coupon                Coupon?      @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  coupon                Coupon?     @relation(fields: [couponId], references: [id], onDelete: SetNull)
   couponCode            String?
   customerEmail         String?
   customerName          String?
   notes                 String?
   ipAddress             String?
-  idempotencyKey        String?      @unique
-  resellerRetailUsd     Decimal?     @db.Decimal(14, 2)
-  resellerProfitUsd     Decimal?     @db.Decimal(14, 2)
+  idempotencyKey        String?     @unique
+  resellerRetailUsd     Decimal?    @db.Decimal(14, 2)
+  resellerProfitUsd     Decimal?    @db.Decimal(14, 2)
   paidAt                DateTime?
   provisioningStartedAt DateTime?
   provisioningLockAt    DateTime?
   provisioningError     String?
-  createdAt             DateTime     @default(now())
-  updatedAt             DateTime     @updatedAt
+  createdAt             DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
 
-  items        OrderItem[]
-  invoice      Invoice?
-  payments     Payment[]
-  services     HostingService[]
-  renewal      Renewal?
-  commission   Commission?
+  items          OrderItem[]
+  invoice        Invoice?
+  payments       Payment[]
+  services       HostingService[]
+  renewal        Renewal?
+  commission     Commission?
+  refundRequests RefundRequest[]
 
   @@index([userId, createdAt])
   @@index([userId, status, createdAt])
@@ -576,109 +667,109 @@ model Order {
 }
 
 model OrderItem {
-  id              String        @id @default(cuid())
-  orderId         String
-  order           Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  productId       String?
-  product         Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
-  productName     String
-  productSlug     String
-  category        ProductCategory
-  fulfillment     FulfillmentType
-  configuration   Json
-  addons          Json          @default("[]")
-  billingCycle    BillingCycle
-  quantity        Int           @default(1)
-  baseMonthlyUsd  Decimal       @db.Decimal(12, 2)
-  basePriceUsd    Decimal       @db.Decimal(12, 2)
-  price           Decimal       @db.Decimal(14, 2)
-  currency        Currency
-  metadata        Json          @default("{}")
+  id             String          @id @default(cuid())
+  orderId        String
+  order          Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId      String?
+  product        Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+  productName    String
+  productSlug    String
+  category       ProductCategory
+  fulfillment    FulfillmentType
+  configuration  Json
+  addons         Json            @default("[]")
+  billingCycle   BillingCycle
+  quantity       Int             @default(1)
+  baseMonthlyUsd Decimal         @db.Decimal(12, 2)
+  basePriceUsd   Decimal         @db.Decimal(12, 2)
+  price          Decimal         @db.Decimal(14, 2)
+  currency       Currency
+  metadata       Json            @default("{}")
 
   @@index([orderId])
 }
 
 model Coupon {
-  id             String      @id @default(cuid())
-  code           String      @unique
-  description    String?
-  type           CouponType
-  value          Decimal     @db.Decimal(12, 2)
-  minOrderUsd    Decimal     @default(0) @db.Decimal(12, 2)
-  maxUses        Int?
-  usedCount      Int         @default(0)
-  perUserLimit   Int         @default(1)
-  startsAt       DateTime?
-  expiresAt      DateTime?
-  isActive       Boolean     @default(true)
-  createdById    String?
-  createdBy      User?       @relation("CouponCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt      DateTime    @default(now())
-  orders         Order[]
+  id           String     @id @default(cuid())
+  code         String     @unique
+  description  String?
+  type         CouponType
+  value        Decimal    @db.Decimal(12, 2)
+  minOrderUsd  Decimal    @default(0) @db.Decimal(12, 2)
+  maxUses      Int?
+  usedCount    Int        @default(0)
+  perUserLimit Int        @default(1)
+  startsAt     DateTime?
+  expiresAt    DateTime?
+  isActive     Boolean    @default(true)
+  createdById  String?
+  createdBy    User?      @relation("CouponCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt    DateTime   @default(now())
+  orders       Order[]
 }
 
 model Invoice {
-  id               String        @id @default(cuid())
-  invoiceNumber    String        @unique
-  userId           String
-  user             User          @relation(fields: [userId], references: [id], onDelete: Restrict)
-  orderId          String?       @unique
-  order            Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
-  status           InvoiceStatus @default(OPEN)
-  currency         Currency
-  subtotal         Decimal       @db.Decimal(14, 2)
-  discount         Decimal       @default(0) @db.Decimal(14, 2)
-  tax              Decimal       @default(0) @db.Decimal(14, 2)
-  total            Decimal       @db.Decimal(14, 2)
-  exchangeRate     Decimal       @db.Decimal(18, 8)
-  baseTotalUsd     Decimal       @db.Decimal(14, 2)
-  lineItems        Json          @default("[]")
-  notes            String?
-  issuedAt         DateTime      @default(now())
-  dueAt            DateTime
-  paidAt           DateTime?
-  createdAt        DateTime      @default(now())
-  payments         Payment[]
-  renewals         Renewal[]
+  id            String        @id @default(cuid())
+  invoiceNumber String        @unique
+  userId        String
+  user          User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  orderId       String?       @unique
+  order         Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  status        InvoiceStatus @default(OPEN)
+  currency      Currency
+  subtotal      Decimal       @db.Decimal(14, 2)
+  discount      Decimal       @default(0) @db.Decimal(14, 2)
+  tax           Decimal       @default(0) @db.Decimal(14, 2)
+  total         Decimal       @db.Decimal(14, 2)
+  exchangeRate  Decimal       @db.Decimal(18, 8)
+  baseTotalUsd  Decimal       @db.Decimal(14, 2)
+  lineItems     Json          @default("[]")
+  notes         String?
+  issuedAt      DateTime      @default(now())
+  dueAt         DateTime
+  paidAt        DateTime?
+  createdAt     DateTime      @default(now())
+  payments      Payment[]
+  renewals      Renewal[]
 
   @@index([userId, status])
   @@index([status, issuedAt])
 }
 
 model Payment {
-  id                    String        @id @default(cuid())
-  userId                String
-  user                  User          @relation(fields: [userId], references: [id], onDelete: Restrict)
-  orderId               String
-  order                 Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  invoiceId             String?
-  invoice               Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
-  gateway               String
-  method                String
-  status                PaymentStatus @default(PENDING)
-  currency              Currency
-  amount                Decimal       @db.Decimal(14, 2)
-  baseCurrencyAmount    Decimal       @db.Decimal(14, 2)
-  exchangeRate          Decimal       @db.Decimal(18, 8)
-  settlementCurrency    Currency
-  settlementAmount      Decimal       @db.Decimal(14, 2)
-  settlementExchangeRate Decimal      @db.Decimal(18, 8)
-  providerOrderId       String?
-  providerPaymentId     String?
-  providerCheckoutUrl   String?
-  qrUrl                 String?
-  upiIntent             String?
-  txHash                String?
-  failureReason         String?
-  rawResponse           Json?
-  idempotencyKey        String?       @unique
-  expiresAt             DateTime?
-  verifiedAt            DateTime?
-  createdAt             DateTime      @default(now())
-  updatedAt             DateTime      @updatedAt
+  id                     String        @id @default(cuid())
+  userId                 String
+  user                   User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  orderId                String
+  order                  Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  invoiceId              String?
+  invoice                Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  gateway                String
+  method                 String
+  status                 PaymentStatus @default(PENDING)
+  currency               Currency
+  amount                 Decimal       @db.Decimal(14, 2)
+  baseCurrencyAmount     Decimal       @db.Decimal(14, 2)
+  exchangeRate           Decimal       @db.Decimal(18, 8)
+  settlementCurrency     Currency
+  settlementAmount       Decimal       @db.Decimal(14, 2)
+  settlementExchangeRate Decimal       @db.Decimal(18, 8)
+  providerOrderId        String?
+  providerPaymentId      String?
+  providerCheckoutUrl    String?
+  qrUrl                  String?
+  upiIntent              String?
+  txHash                 String?
+  failureReason          String?
+  rawResponse            Json?
+  idempotencyKey         String?       @unique
+  expiresAt              DateTime?
+  verifiedAt             DateTime?
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
 
-  gatewayTransactions   PaymentGatewayTransaction[]
-  cryptoTransaction     CryptoTransaction?
+  gatewayTransactions PaymentGatewayTransaction[]
+  cryptoTransaction   CryptoTransaction?
 
   @@unique([gateway, providerOrderId])
   @@index([orderId, status])
@@ -707,23 +798,23 @@ model PaymentGatewayTransaction {
 }
 
 model CryptoTransaction {
-  id                 String        @id @default(cuid())
-  paymentId          String        @unique
-  payment            Payment       @relation(fields: [paymentId], references: [id], onDelete: Cascade)
-  provider           String
-  providerPaymentId  String?
-  payCurrency        String?
-  payAddress         String?
-  payAmount          Decimal?      @db.Decimal(28, 12)
-  actuallyPaid       Decimal?      @db.Decimal(28, 12)
-  priceAmount        Decimal?      @db.Decimal(14, 2)
-  priceCurrency      String?
-  txHash             String?
-  confirmations      Int?
-  status             String
-  rawPayload         Json?
-  createdAt          DateTime      @default(now())
-  updatedAt          DateTime      @updatedAt
+  id                String   @id @default(cuid())
+  paymentId         String   @unique
+  payment           Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  provider          String
+  providerPaymentId String?
+  payCurrency       String?
+  payAddress        String?
+  payAmount         Decimal? @db.Decimal(28, 12)
+  actuallyPaid      Decimal? @db.Decimal(28, 12)
+  priceAmount       Decimal? @db.Decimal(14, 2)
+  priceCurrency     String?
+  txHash            String?
+  confirmations     Int?
+  status            String
+  rawPayload        Json?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   @@index([providerPaymentId])
 }
@@ -747,39 +838,39 @@ model Webhook {
 }
 
 model Wallet {
-  id            String   @id @default(cuid())
-  userId        String   @unique
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id            String              @id @default(cuid())
+  userId        String              @unique
+  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Canonical balance in USD minor units (cents). Never use floating point arithmetic on this value.
-  balanceMinor  BigInt   @default(0)
+  balanceMinor  BigInt              @default(0)
   /// Display mirror of balanceMinor in USD. Kept in sync inside every ledger transaction.
-  balanceUsd    Decimal  @default(0) @db.Decimal(14, 2)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  balanceUsd    Decimal             @default(0) @db.Decimal(14, 2)
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
   transactions  WalletTransaction[]
   ledgerEntries LedgerEntry[]
 }
 
 model WalletTransaction {
-  id               String       @id @default(cuid())
-  walletId         String
-  wallet           Wallet       @relation(fields: [walletId], references: [id], onDelete: Cascade)
-  userId           String
-  user             User         @relation("WalletTxUser", fields: [userId], references: [id], onDelete: Cascade)
-  type             WalletTxType
-  amountUsd        Decimal      @db.Decimal(14, 2)
-  amountMinor      BigInt       @default(0)
-  balanceAfterUsd  Decimal      @db.Decimal(14, 2)
-  balanceAfterMinor BigInt      @default(0)
-  description      String
-  reference        String?
+  id                  String             @id @default(cuid())
+  walletId            String
+  wallet              Wallet             @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  userId              String
+  user                User               @relation("WalletTxUser", fields: [userId], references: [id], onDelete: Cascade)
+  type                WalletTxType
+  amountUsd           Decimal            @db.Decimal(14, 2)
+  amountMinor         BigInt             @default(0)
+  balanceAfterUsd     Decimal            @db.Decimal(14, 2)
+  balanceAfterMinor   BigInt             @default(0)
+  description         String
+  reference           String?
   /// Unique idempotency reference for ledger-backed movements. Prevents duplicate credits/debits.
-  txRef            String?      @unique
+  txRef               String?            @unique
   ledgerTransactionId String?
-  ledgerTransaction LedgerTransaction? @relation(fields: [ledgerTransactionId], references: [id], onDelete: SetNull)
-  createdById      String?
-  createdBy        User?        @relation("WalletTxActor", fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt        DateTime     @default(now())
+  ledgerTransaction   LedgerTransaction? @relation(fields: [ledgerTransactionId], references: [id], onDelete: SetNull)
+  createdById         String?
+  createdBy           User?              @relation("WalletTxActor", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt           DateTime           @default(now())
 
   @@index([walletId, createdAt])
   @@index([userId, createdAt])
@@ -788,14 +879,14 @@ model WalletTransaction {
 
 /// Double-entry journal. Every transaction has two or more entries whose DEBIT total equals its CREDIT total.
 model LedgerTransaction {
-  id          String        @id @default(cuid())
-  reference   String        @unique
-  type        String
-  description String
-  currency    String        @default("USD")
-  metadata    Json?
-  createdAt   DateTime      @default(now())
-  entries     LedgerEntry[]
+  id                 String              @id @default(cuid())
+  reference          String              @unique
+  type               String
+  description        String
+  currency           String              @default("USD")
+  metadata           Json?
+  createdAt          DateTime            @default(now())
+  entries            LedgerEntry[]
   walletTransactions WalletTransaction[]
 }
 
@@ -820,66 +911,66 @@ model LedgerEntry {
 }
 
 model WalletWithdrawal {
-  id             String           @id @default(cuid())
-  userId         String
-  user           User             @relation(fields: [userId], references: [id], onDelete: Restrict)
-  amountMinor    BigInt
-  amountUsd      Decimal          @db.Decimal(14, 2)
-  payoutMethod   String
+  id                     String           @id @default(cuid())
+  userId                 String
+  user                   User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  amountMinor            BigInt
+  amountUsd              Decimal          @db.Decimal(14, 2)
+  payoutMethod           String
   payoutDetailsEncrypted String
-  status         WithdrawalStatus @default(PENDING)
-  adminNote      String?
-  processedById  String?
-  processedAt    DateTime?
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
+  status                 WithdrawalStatus @default(PENDING)
+  adminNote              String?
+  processedById          String?
+  processedAt            DateTime?
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
 
   @@index([userId, createdAt])
   @@index([status, createdAt])
 }
 
 model Renewal {
-  id         String        @id @default(cuid())
-  idempotencyKey String?   @unique
-  gateway    String?
-  serviceId  String
-  service    HostingService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
-  userId     String
-  user       User          @relation(fields: [userId], references: [id], onDelete: Restrict)
-  orderId    String?       @unique
-  order      Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
-  invoiceId  String?
-  invoice    Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
-  dueAt      DateTime
-  amountUsd  Decimal       @db.Decimal(14, 2)
-  status     RenewalStatus @default(PENDING)
-  createdAt  DateTime      @default(now())
-  paidAt     DateTime?
+  id             String         @id @default(cuid())
+  idempotencyKey String?        @unique
+  gateway        String?
+  serviceId      String
+  service        HostingService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  orderId        String?        @unique
+  order          Order?         @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  invoiceId      String?
+  invoice        Invoice?       @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  dueAt          DateTime
+  amountUsd      Decimal        @db.Decimal(14, 2)
+  status         RenewalStatus  @default(PENDING)
+  createdAt      DateTime       @default(now())
+  paidAt         DateTime?
 
   @@index([userId, status])
   @@index([dueAt, status])
 }
 
 model Reseller {
-  id                   String         @id @default(cuid())
-  userId               String         @unique
-  user                 User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  companyName          String?
-  website              String?
-  status               ResellerStatus @default(PENDING)
-  wholesaleDiscountPercent Decimal   @default(15) @db.Decimal(6, 3)
-  customMarginPercent  Decimal?       @db.Decimal(6, 3)
-  walletBalanceUsd     Decimal        @default(0) @db.Decimal(14, 2)
-  monthlyOrderLimit    Int            @default(100)
-  rateLimitPerMinute   Int            @default(60)
-  notes                String?
-  approvedAt           DateTime?
-  createdAt            DateTime       @default(now())
-  updatedAt            DateTime       @updatedAt
-  apiKeys              ResellerApiKey[]
-  orders               Order[]
-  services             HostingService[]
-  transactions         ResellerTransaction[]
+  id                       String                @id @default(cuid())
+  userId                   String                @unique
+  user                     User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyName              String?
+  website                  String?
+  status                   ResellerStatus        @default(PENDING)
+  wholesaleDiscountPercent Decimal               @default(15) @db.Decimal(6, 3)
+  customMarginPercent      Decimal?              @db.Decimal(6, 3)
+  walletBalanceUsd         Decimal               @default(0) @db.Decimal(14, 2)
+  monthlyOrderLimit        Int                   @default(100)
+  rateLimitPerMinute       Int                   @default(60)
+  notes                    String?
+  approvedAt               DateTime?
+  createdAt                DateTime              @default(now())
+  updatedAt                DateTime              @updatedAt
+  apiKeys                  ResellerApiKey[]
+  orders                   Order[]
+  services                 HostingService[]
+  transactions             ResellerTransaction[]
 
   @@index([status])
 }
@@ -904,62 +995,67 @@ model ResellerTransaction {
 }
 
 model ResellerApiKey {
-  id          String   @id @default(cuid())
-  resellerId  String
-  reseller    Reseller @relation(fields: [resellerId], references: [id], onDelete: Cascade)
-  label       String
-  keyPrefix   String
-  keyHash     String   @unique
-  isActive    Boolean  @default(true)
-  requestCount Int     @default(0)
-  lastUsedAt  DateTime?
-  createdAt   DateTime @default(now())
-  revokedAt   DateTime?
-  scopes      String[] @default(["read", "orders", "services"])
-  usage       ResellerApiUsage[]
+  id           String             @id @default(cuid())
+  resellerId   String
+  reseller     Reseller           @relation(fields: [resellerId], references: [id], onDelete: Cascade)
+  label        String
+  keyPrefix    String
+  keyHash      String             @unique
+  isActive     Boolean            @default(true)
+  requestCount Int                @default(0)
+  lastUsedAt   DateTime?
+  createdAt    DateTime           @default(now())
+  revokedAt    DateTime?
+  scopes       String[]           @default(["read", "orders", "services"])
+  usage        ResellerApiUsage[]
 
   @@index([resellerId])
 }
 
 model ResellerApiUsage {
-  id         String   @id @default(cuid())
-  apiKeyId   String
-  apiKey     ResellerApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  id          String         @id @default(cuid())
+  apiKeyId    String
+  apiKey      ResellerApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
   windowStart DateTime
-  count      Int      @default(0)
+  count       Int            @default(0)
 
   @@unique([apiKeyId, windowStart])
 }
 
 model SupportTicket {
-  id          String         @id @default(cuid())
-  ticketNumber String        @unique
-  userId      String
-  user        User           @relation("TicketOwner", fields: [userId], references: [id], onDelete: Cascade)
-  subject     String
-  department  String         @default("General")
-  priority    TicketPriority @default(MEDIUM)
-  status      TicketStatus   @default(OPEN)
+  id           String          @id @default(cuid())
+  ticketNumber String          @unique
+  userId       String
+  user         User            @relation("TicketOwner", fields: [userId], references: [id], onDelete: Cascade)
+  subject      String
+  department   String          @default("General")
+  priority     TicketPriority  @default(MEDIUM)
+  status       TicketStatus    @default(OPEN)
   assignedToId String?
-  assignedTo  User?          @relation("TicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
-  serviceId   String?
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
-  messages    TicketMessage[]
+  assignedTo   User?           @relation("TicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  serviceId    String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  messages     TicketMessage[]
 
   @@index([userId, status])
   @@index([status, updatedAt])
 }
 
 model TicketMessage {
-  id        String        @id @default(cuid())
-  ticketId  String
-  ticket    SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
-  userId    String?
-  user      User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
-  body      String
-  isStaff   Boolean       @default(false)
-  createdAt DateTime      @default(now())
+  id             String        @id @default(cuid())
+  ticketId       String
+  ticket         SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  body           String
+  isStaff        Boolean       @default(false)
+  isInternal     Boolean       @default(false)
+  attachmentName String?
+  attachmentMime String?
+  attachmentSize Int?
+  attachmentData Bytes?
+  createdAt      DateTime      @default(now())
 
   @@index([ticketId, createdAt])
 }
@@ -1036,15 +1132,15 @@ model ApiLog {
 }
 
 model AuditLog {
-  id         String   @id @default(cuid())
-  userId     String?
-  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-  action     String
-  entity     String?
-  entityId   String?
-  metadata   Json?
-  ip         String?
-  createdAt  DateTime @default(now())
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String?
+  entityId  String?
+  metadata  Json?
+  ip        String?
+  createdAt DateTime @default(now())
 
   @@index([userId, createdAt])
   @@index([entity, entityId])
@@ -1053,22 +1149,22 @@ model AuditLog {
 }
 
 model BackgroundJob {
-  id          String    @id @default(cuid())
-  idempotencyKey String? @unique
-  type        String
-  payload     Json
-  status      JobStatus @default(PENDING)
-  attempts    Int       @default(0)
-  maxAttempts Int       @default(3)
-  availableAt DateTime  @default(now())
-  lockedAt    DateTime?
-  deadLetterAt DateTime?
-  error       String?
-  result      Json?
-  createdById String?
-  createdBy   User?     @relation("JobCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id             String    @id @default(cuid())
+  idempotencyKey String?   @unique
+  type           String
+  payload        Json
+  status         JobStatus @default(PENDING)
+  attempts       Int       @default(0)
+  maxAttempts    Int       @default(3)
+  availableAt    DateTime  @default(now())
+  lockedAt       DateTime?
+  deadLetterAt   DateTime?
+  error          String?
+  result         Json?
+  createdById    String?
+  createdBy      User?     @relation("JobCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   @@index([status, availableAt])
   @@index([type, status, createdAt])

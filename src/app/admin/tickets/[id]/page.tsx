@@ -21,7 +21,7 @@ export default async function AdminTicketDetailPage({ params }: { params: Promis
     include: {
       user: { select: { id: true, name: true, email: true, status: true } },
       assignedTo: { select: { name: true } },
-      messages: { orderBy: { createdAt: 'asc' }, include: { user: { select: { name: true, id: true } } } },
+      messages: { orderBy: { createdAt: 'asc' }, select: { id: true, body: true, isStaff: true, isInternal: true, createdAt: true, attachmentName: true, attachmentMime: true, attachmentSize: true, user: { select: { name: true, id: true } } } },
     },
   });
   if (!ticket) notFound();
@@ -47,16 +47,22 @@ export default async function AdminTicketDetailPage({ params }: { params: Promis
       <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
         <div className="space-y-4">
           {ticket.messages.map((message) => (
-            <article key={message.id} className={cn('rounded-2xl border p-4 sm:p-5', message.isStaff ? 'border-brand/25 bg-brand-soft/30' : 'border-line bg-card shadow-soft')}>
+            <article key={message.id} className={cn('rounded-2xl border p-4 sm:p-5', message.isInternal ? 'border-warning/35 bg-warning/5' : message.isStaff ? 'border-brand/25 bg-brand-soft/30' : 'border-line bg-card shadow-soft')}>
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                 <span className="flex items-center gap-2 text-xs font-bold text-ink">
-                  <span className={cn('flex h-7 w-7 items-center justify-center rounded-lg', message.isStaff ? 'bg-brand text-brand-ink' : 'bg-elevated text-muted')}>{message.isStaff ? <Headset className="h-3.5 w-3.5" /> : (message.user?.name?.charAt(0).toUpperCase() ?? 'C')}</span>
+                  <span className={cn('flex h-7 w-7 items-center justify-center rounded-lg', message.isInternal ? 'bg-warning/15 text-warning' : message.isStaff ? 'bg-brand text-brand-ink' : 'bg-elevated text-muted')}>{message.isStaff ? <Headset className="h-3.5 w-3.5" /> : (message.user?.name?.charAt(0).toUpperCase() ?? 'C')}</span>
                   {message.isStaff ? `${message.user?.name || 'Staff'} · Swappy team` : `${ticket.user.name} · Customer`}
                   {message.isStaff && <Badge variant="success" className="px-1.5 py-0.5">Staff</Badge>}
+                  {message.isInternal && <Badge variant="warning" className="px-1.5 py-0.5">Internal note · hidden from customer</Badge>}
                 </span>
                 <span className="text-[10px] text-muted">{formatDateTime(message.createdAt)}</span>
               </div>
               <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink/90">{message.body}</p>
+              {message.attachmentName && (
+                <a href={`/api/tickets/${ticket.id}/attachments/${message.id}`} className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-line bg-elevated/50 px-3 py-1.5 text-xs font-bold text-brand hover:border-brand/40" download>
+                  Attachment: {message.attachmentName}{message.attachmentSize ? ` (${Math.max(1, Math.round(message.attachmentSize / 1024))} KB)` : ''}
+                </a>
+              )}
             </article>
           ))}
         </div>

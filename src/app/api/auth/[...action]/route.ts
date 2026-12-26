@@ -22,6 +22,7 @@ import { evaluateFallback, readFallbackConfig } from '@/lib/otp-fallback';
 import { CURRENCY_CODES } from '@/lib/constants';
 import { generateTotpSecret, otpauthUrl, totpCode, verifyTotp } from '@/lib/totp';
 import { notify } from '@/lib/notifications';
+import { recordLoginEvent } from '@/lib/admin-team';
 import { logError } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
@@ -190,6 +191,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           });
         }
         await createSession(user.id, { ip, userAgent: request.headers.get('user-agent') });
+        await recordLoginEvent({ userId: user.id, email: user.email, actor: user.role.isStaff ? 'ADMIN' : 'CUSTOMER', success: true, reason: purpose === 'LOGIN' ? 'password_plus_otp' : 'otp', ip, userAgent: request.headers.get('user-agent') });
         await audit({ userId: user.id, action: purpose === 'REGISTER' ? 'auth.register_verified' : 'auth.login_verified', entity: 'User', entityId: user.id, ip });
         if (purpose === 'REGISTER') {
           await notify(user.id, { title: 'Welcome to Swappy', body: 'Your email is verified. You can now order servers and top up your wallet.', type: 'SUCCESS', link: '/dashboard' });
@@ -233,6 +235,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         const valid = user ? await verifyPassword(parsed.data.password, user.passwordHash) : false;
         if (!user || !valid) {
           await audit({ userId: user?.id ?? null, action: 'auth.login_failed', entity: 'User', entityId: user?.id ?? null, ip });
+          await recordLoginEvent({ userId: user?.id ?? null, email: parsed.data.email, actor: user?.role.isStaff ? 'ADMIN' : 'CUSTOMER', success: false, reason: 'invalid_credentials', ip, userAgent: request.headers.get('user-agent') });
           return fail('Email or password is incorrect.', 401);
         }
         if (user.status === 'SUSPENDED') return fail('This account is suspended. Contact support for help.', 403);
@@ -246,6 +249,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           }
           if (!verifyTotp(secret, parsed.data.token)) {
             await audit({ userId: user.id, action: 'auth.2fa_failed', entity: 'User', entityId: user.id, ip });
+            await recordLoginEvent({ userId: user.id, email: user.email, actor: user.role.isStaff ? 'ADMIN' : 'CUSTOMER', success: false, reason: 'invalid_2fa', ip, userAgent: request.headers.get('user-agent') });
             return fail('That authentication code is not valid.', 401, { requires2FA: true });
           }
         }

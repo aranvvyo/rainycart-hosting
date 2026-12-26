@@ -229,3 +229,100 @@ test('email templates: Swappy branding and HTML escaping', async () => {
   assert.doesNotMatch(order.html, /<script>alert/);
   assert.match(order.html, /&lt;script&gt;/);
 });
+
+test('ticket attachments: validates type, size, encoding and file names', async () => {
+  const { parseTicketAttachment, MAX_ATTACHMENT_BYTES } = await import('../src/lib/ticket-files');
+  assert.equal(parseTicketAttachment(null), null);
+  assert.equal(parseTicketAttachment({ name: 'x.txt', mime: 'text/plain', dataBase64: '' }), null);
+  const ok = parseTicketAttachment({ name: 'screen.png', mime: 'image/png', dataBase64: Buffer.from('png-data').toString('base64') });
+  assert.ok(ok);
+  assert.equal(ok?.mime, 'image/png');
+  assert.equal(ok?.size, 8);
+  const unsafeName = parseTicketAttachment({ name: '../../evil\r\n.txt', mime: 'text/plain', dataBase64: Buffer.from('hello').toString('base64') });
+  assert.equal(unsafeName?.name.includes('/'), false);
+  assert.equal(unsafeName?.name.includes('\r'), false);
+  assert.throws(() => parseTicketAttachment({ name: 'virus.exe', mime: 'application/x-msdownload', dataBase64: Buffer.from('x').toString('base64') }), /Unsupported attachment type/);
+  assert.throws(() => parseTicketAttachment({ name: 'x.txt', mime: 'text/plain', dataBase64: 'not base64!!!' }), /encoding is invalid/);
+  const big = Buffer.alloc(MAX_ATTACHMENT_BYTES + 1, 1).toString('base64');
+  assert.throws(() => parseTicketAttachment({ name: 'big.png', mime: 'image/png', dataBase64: big }), /too large/);
+});
+
+test('refunds: partial approval, ledger credit and over-refund prevention', async () => {
+  await setup();
+  const { createRefundRequest, processRefundRequest, RefundError } = await import('../src/lib/refunds');
+  const role = await prisma.role.upsert({ where: { key: 'CUSTOMER' }, create: { key: 'CUSTOMER', name: 'Customer', isStaff: false }, update: {} });
+  const user = await prisma.user.create({ data: { name: 'Refund Test', email: `${RUN}-refund@example.test`, passwordHash: 'x', roleId: role.id, status: 'ACTIVE' } });
+  const order = await prisma.order.create({ data: { orderNumber: `${RUN}-ORD`, userId: user.id, status: 'ACTIVE', currency: 'USD', subtotal: '20.00', total: '20.00', baseSubtotalUsd: '20.00', baseTotalUsd: '20.00', exchangeRate: '1' } });
+  try {
+    const request = await createRefundRequest({ userId: user.id, orderId: order.id, reason: 'Server not as described' });
+    assert.equal(request.amountUsd, 20);
+    await assert.rejects(() => createRefundRequest({ userId: user.id, orderId: order.id, reason: 'Duplicate request attempt' }), /already has a refund request/);
+    await assert.rejects(() => processRefundRequest({ refundId: request.id, action: 'approve', adminId: user.id, amountUsd: 25 }), RefundError);
+    const partial = await processRefundRequest({ refundId: request.id, action: 'approve', adminId: user.id, adminEmail: 'admin@example.test', amountUsd: 7.5, adminNote: 'Partial goodwill refund' });
+    assert.equal(partial.approvedUsd, 7.5);
+    assert.equal(partial.full, false);
+    const wallet = await prisma.wallet.findUniqueOrThrow({ where: { userId: user.id } });
+    assert.equal(wallet.balanceMinor, 750n);
+    const afterPartial = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+    assert.equal(afterPartial.status, 'ACTIVE');
+    await assert.rejects(() => processRefundRequest({ refundId: request.id, action: 'approve', adminId: user.id, amountUsd: 1 }), /already APPROVED/i);
+    try {
+      const request2 = await createRefundRequest({ userId: user.id, orderId: order.id, reason: 'Remaining refund request', amountUsd: 12.5 });
+      const rest = await processRefundRequest({ refundId: request2.id, action: 'approve', adminId: user.id, amountUsd: 12.5 });
+      assert.equal(rest.full, true);
+      const finalWallet = await prisma.wallet.findUniqueOrThrow({ where: { userId: user.id } });
+      assert.equal(finalWallet.balanceMinor, 2000n);
+      const finalOrder = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+      assert.equal(finalOrder.status, 'REFUNDED');
+    } catch (error) {
+      throw error;
+    }
+  } finally {
+    await prisma.walletTransaction.deleteMany({ where: { userId: user.id } }).catch(() => null);
+    await prisma.ledgerTransaction.deleteMany({ where: { reference: { contains: order.id } } }).catch(() => null);
+    await prisma.refundRequest.deleteMany({ where: { orderId: order.id } }).catch(() => null);
+    await prisma.order.deleteMany({ where: { id: order.id } }).catch(() => null);
+    await prisma.wallet.deleteMany({ where: { userId: user.id } }).catch(() => null);
+    await prisma.auditLog.deleteMany({ where: { userId: user.id } }).catch(() => null);
+    await prisma.user.deleteMany({ where: { id: user.id } }).catch(() => null);
+  }
+});
+
+test('admin invitations: hashed single-use token, password policy and accepted account', async () => {
+  await setup();
+  process.env.EMAIL_PROVIDER = 'none';
+  delete process.env.EMAIL_API_KEY;
+  delete process.env.RESEND_API_KEY;
+  const { createAdminInvite, acceptAdminInvite, AdminTeamError } = await import('../src/lib/admin-team');
+  const inviterRole = await prisma.role.upsert({ where: { key: 'SUPER_ADMIN' }, create: { key: 'SUPER_ADMIN', name: 'Super Admin', isStaff: true }, update: { isStaff: true } });
+  await prisma.role.upsert({ where: { key: 'ADMIN' }, create: { key: 'ADMIN', name: 'Administrator', isStaff: true }, update: { isStaff: true } });
+  const inviter = await prisma.user.create({ data: { name: 'Inviting Admin', email: `${RUN}-inviter@example.test`, passwordHash: 'x', roleId: inviterRole.id, status: 'ACTIVE' } });
+  const email = `${RUN}-newadmin@example.test`;
+  let inviteId = '';
+  let invitedUserId = '';
+  try {
+    await assert.rejects(() => createAdminInvite({ email, name: 'New Admin', roleKey: 'CUSTOMER', invitedById: inviter.id, inviterName: inviter.name, appUrl: 'http://localhost:3000' }), /staff role/);
+    const invite = await createAdminInvite({ email, name: 'New Admin', roleKey: 'ADMIN', invitedById: inviter.id, inviterName: inviter.name, appUrl: 'http://localhost:3000' });
+    inviteId = invite.id;
+    assert.ok(invite.devInviteUrl);
+    const token = new URL(invite.devInviteUrl!).searchParams.get('token');
+    assert.ok(token);
+    const stored = await prisma.adminInvite.findUniqueOrThrow({ where: { id: invite.id } });
+    assert.notEqual(stored.tokenHash, token);
+    await assert.rejects(() => acceptAdminInvite({ token: token!, password: 'weak' }), AdminTeamError);
+    const accepted = await acceptAdminInvite({ token: token!, password: 'StrongAdminPass1', ip: '127.0.0.1' });
+    invitedUserId = accepted.id;
+    assert.equal(accepted.roleKey, 'ADMIN');
+    const created = await prisma.user.findUniqueOrThrow({ where: { id: accepted.id } });
+    assert.equal(created.status, 'ACTIVE');
+    assert.match(created.passwordHash, /^\$argon2id\$/);
+    await assert.rejects(() => acceptAdminInvite({ token: token!, password: 'StrongAdminPass1' }), /already used or revoked/);
+    await assert.rejects(() => createAdminInvite({ email, name: 'Duplicate', roleKey: 'ADMIN', invitedById: inviter.id, inviterName: inviter.name, appUrl: 'http://localhost:3000' }), /already exists/);
+  } finally {
+    if (invitedUserId) await prisma.session.deleteMany({ where: { userId: invitedUserId } }).catch(() => null);
+    await prisma.adminInvite.deleteMany({ where: { email } }).catch(() => null);
+    await prisma.auditLog.deleteMany({ where: { userId: { in: [inviter.id, ...(invitedUserId ? [invitedUserId] : [])] } } }).catch(() => null);
+    if (invitedUserId) await prisma.user.deleteMany({ where: { id: invitedUserId } }).catch(() => null);
+    await prisma.user.deleteMany({ where: { id: inviter.id } }).catch(() => null);
+  }
+});

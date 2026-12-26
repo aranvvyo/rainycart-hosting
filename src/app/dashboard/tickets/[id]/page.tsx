@@ -18,7 +18,13 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
   const { id } = await params;
   const ticket = await prisma.supportTicket.findFirst({
     where: { id, userId: viewer.id },
-    include: { messages: { orderBy: { createdAt: 'asc' }, include: { user: { select: { name: true, role: { select: { name: true } } } } } } },
+    include: {
+      messages: {
+        where: { isInternal: false },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, body: true, isStaff: true, createdAt: true, attachmentName: true, attachmentMime: true, attachmentSize: true, user: { select: { name: true, role: { select: { name: true } } } } },
+      },
+    },
   });
   if (!ticket) notFound();
   const service = ticket.serviceId ? await prisma.hostingService.findFirst({ where: { id: ticket.serviceId, userId: viewer.id }, select: { id: true, name: true } }) : null;
@@ -52,6 +58,11 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
                 <span className="text-[10px] text-muted">{formatDateTime(message.createdAt)}</span>
               </div>
               <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink/90">{message.body}</p>
+              {message.attachmentName && (
+                <a href={`/api/tickets/${ticket.id}/attachments/${message.id}`} className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-line bg-elevated/50 px-3 py-1.5 text-xs font-bold text-brand hover:border-brand/40" download>
+                  Attachment: {message.attachmentName}{message.attachmentSize ? ` (${Math.max(1, Math.round(message.attachmentSize / 1024))} KB)` : ''}
+                </a>
+              )}
             </article>
           ))}
           <TicketReplyForm ticketId={ticket.id} closed={ticket.status === 'CLOSED'} />

@@ -4,6 +4,9 @@ import { can, canAccessAdmin, getViewer } from './auth';
 import type { PermissionKey } from './constants';
 
 export const ADMIN_SECTION_PERMISSIONS: Record<string, PermissionKey | null> = {
+  admins: 'admins.manage',
+  refunds: 'orders.manage',
+  health: 'logs.view',
   customers: 'customers.manage',
   orders: 'orders.manage',
   products: 'products.manage',
@@ -32,7 +35,7 @@ export const ADMIN_SECTION_PERMISSIONS: Record<string, PermissionKey | null> = {
 /** Guards an admin page. Redirects guests to login and non-staff users to their dashboard. */
 export async function requireAdminPage() {
   const viewer = await getViewer();
-  if (!viewer) redirect('/login?next=/admin');
+  if (!viewer) redirect('/staff-login?next=/admin');
   if (!canAccessAdmin(viewer)) redirect('/dashboard');
   return viewer;
 }
