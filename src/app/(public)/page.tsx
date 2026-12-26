@@ -20,7 +20,7 @@ import { HeroArt } from '@/components/home/hero-art';
 import { LiveGlobe } from '@/components/home/live-globe';
 import { MotionLab } from '@/components/home/motion-lab';
 import { FeaturedPlans } from '@/components/featured-plans';
-import { Stagger, CountUp } from '@/components/motion';
+import { Stagger, CountUp, Magnetic } from '@/components/motion';
 import { CategoryIcon } from '@/components/category-icon';
 import { Badge, ButtonLink, EmptyState, SectionHeading, buttonClass } from '@/components/ui';
 import { CATEGORIES, type ProductCategoryCode } from '@/lib/constants';
@@ -134,10 +134,12 @@ export default async function HomePage() {
               Reliable VPS, Windows RDP and game server hosting with automated provisioning, real-time server metrics and payments that work where you live. Deploy in minutes, manage everything from one clean dashboard.
             </p>
             <div data-stagger className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <ButtonLink href="/pricing" size="lg" className="group">
-                Get started
-                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-              </ButtonLink>
+              <Magnetic className="w-full sm:w-auto">
+                <ButtonLink href="/pricing" size="lg" className="group w-full sm:w-auto">
+                  Get started
+                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                </ButtonLink>
+              </Magnetic>
               <ButtonLink href="/products" size="lg" variant="secondary">
                 Explore Plans
               </ButtonLink>

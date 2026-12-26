@@ -14,12 +14,12 @@ Premium VPS, Windows RDP and Pterodactyl game server hosting platform — public
 - **Payments**: FamGateway (`/create-order.php`, `/verify-order.php`, signature-verified webhook) for INR UPI; NOWPayments hosted invoices with HMAC-SHA512 IPN verification for crypto (finished settles, underpaid marked UNDERPAID); USD wallet. Idempotent settlement with row locks.
 - **Admin console**: overview analytics, customers, orders (retry provisioning, manual service activation, cancel, wallet refund), products (configurations, add-ons, supplier cost, Pterodactyl mapping), VPS/RDP plans, game plans, suppliers, Pterodactyl panels, gateways, crypto, currency rates, transactions, invoices, coupons, affiliates, resellers (approval, terms, wallet), tickets, notifications, API logs, webhooks, audit logs, reports, settings.
 - **Resellers**: application + approval, reseller dashboard with API keys and wholesale catalogue, REST API (`/api/v1/reseller/*`) with `X-API-Key`, DB-backed per-minute rate limits, monthly order limits, wallet debit, idempotency and docs with examples.
-- **Security**: bcrypt passwords, HTTP-only session cookies, CSRF origin checks for cookie mutations, RBAC roles/permissions, input validation with Zod, rate limits, AES-256-GCM encryption for secrets/credentials, webhook signature verification, audit logs, CSP and security headers, ownership checks on every customer/admin query.
+- **Security**: Argon2id passwords (legacy bcrypt verifies and rehashes on login), email OTP for signup and sign-in, HTTP-only session cookies, CSRF origin checks for cookie mutations, RBAC roles/permissions, input validation with Zod, distributed rate limits (Redis or memory fallback), AES-256-GCM encryption for secrets/credentials, SSRF protection for panel/supplier URLs, webhook signature verification, audit logs, CSP and security headers, ownership checks on every customer/admin query.
 - **UX**: dark + light themes persisted with OS default, mobile drawer/bottom nav, Recharts graphs, Anime.js v4 motion with `prefers-reduced-motion` support, accessible controls and skip link.
 
 ## Tech stack
 
-Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS · shadcn-style components · Lucide icons · Anime.js v4 · Recharts · Prisma ORM · PostgreSQL · Zod · bcryptjs. Background jobs use a PostgreSQL queue (`BackgroundJob`, `FOR UPDATE SKIP LOCKED`) processed by an inline `after()` hook, a worker script, and/or a protected cron route. Redis is optional and not required.
+Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS · shadcn-style components · Lucide icons · Anime.js v4 · Recharts · Prisma ORM · PostgreSQL · Zod · Argon2id (`@node-rs/argon2`) · `@vercel/otel`. Background jobs use a PostgreSQL queue (`BackgroundJob`, `FOR UPDATE SKIP LOCKED`) processed by an inline `after()` hook, a worker script, and/or a protected cron route. Optional Upstash Redis REST caching + rate limiting falls back to memory.
 
 ## Quick start (local)
 
@@ -48,7 +48,7 @@ npm run worker            # optional second terminal: background provisioning wo
 
 The demo customer has an active affiliate code `AARAV10` (10%). No fake orders, services, revenue or testimonials are seeded. `WELCOME10` (10% off, min $5, max 250 uses) is seeded as a real coupon.
 
-In development, when `RESEND_API_KEY` is empty, verification/reset links are logged and returned as `dev*Url` fields to speed up local testing. In production configure Resend (or replace `src/lib/email.ts` with your provider); links are never returned when `NODE_ENV=production`.
+Signup and sign-in use real email OTPs through Resend. Set `EMAIL_PROVIDER=resend`, `EMAIL_API_KEY`, `EMAIL_FROM` and verify your sending domain. In development only, when no email key is set, OTP codes are returned as `devOtp` to speed up local testing. Production never fakes delivery. See `docs/OPERATIONS.md` for setup, free-tier limits, backups, monitoring and rollback.
 
 ## Environment variables
 
@@ -58,7 +58,11 @@ In development, when `RESEND_API_KEY` is empty, verification/reset links are log
 | `APP_URL` | yes | Public base URL without trailing slash. Used in payment callbacks, emails, referral links, reseller docs. |
 | `ENCRYPTION_KEY` | yes | 64 hex chars or base64 32-byte key. Encrypts supplier keys, Pterodactyl keys, payment keys, 2FA secrets and server credentials. Changing it makes stored secrets unreadable. |
 | `CRON_SECRET` | yes (prod) | Bearer secret for `/api/cron/renewals` and `/api/cron/worker`. |
-| `RESEND_API_KEY`, `EMAIL_FROM` | optional | Transactional email. Without it, non-dev email sends are skipped and logged. |
+| `EMAIL_PROVIDER`, `EMAIL_API_KEY`, `EMAIL_FROM` | prod: yes | Resend transactional email + OTP. Legacy `RESEND_API_KEY` also accepted. |
+| `OTP_EXPIRY_SECONDS`, `OTP_RESEND_COOLDOWN`, `OTP_MAX_ATTEMPTS`, `OTP_PEPPER` | optional | OTP policy. Defaults: 300s, 60s, 5 attempts, pepper falls back to `ENCRYPTION_KEY`. |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | optional | Upstash Redis REST cache + distributed rate limits; memory fallback if absent. |
+| `ALLOW_PRIVATE_PANEL_HOSTS` | optional | Set `true` only for a trusted private-network panel/supplier URL. |
+| `OTEL_ENABLED`, `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_*` | optional | OpenTelemetry tracing via `@vercel/otel`. |
 | `REDIS_URL` | optional | Reserved for external job runners; not required. |
 | `WORKER_INTERVAL_MS` | optional | Worker poll interval (default 5000 ms). |
 | `SEED_ADMIN_*`, `SEED_DEMO_*` | seed only | Bootstrap credentials used by `prisma/seed.ts`. |
@@ -193,5 +197,5 @@ Migration `0002` is additive: it creates new tables/enums/columns and backfills 
 - Live Pterodactyl provisioning/console/metrics require a real panel URL with valid Application/Client API keys; the admin flow (test/sync) reports provider errors verbatim.
 - Datalix API documentation was not supplied, so no Datalix endpoints were invented; VPS/RDP/dedicated orders use manual fulfilment.
 - Server file access in the customer dashboard is a read-only directory listing; editing stays in the Pterodactyl panel.
-- Transactional email without `RESEND_API_KEY` is logged only (in-app notifications and ticket replies still work).
+- Transactional email without `EMAIL_API_KEY` is logged only (in-app notifications and ticket replies still work). In production, OTP signup/sign-in cannot complete without a working email provider.
 - Legal pages are practical templates for a hosting business, not jurisdiction-specific legal advice.

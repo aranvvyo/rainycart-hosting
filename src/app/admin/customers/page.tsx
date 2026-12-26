@@ -5,21 +5,29 @@ import { Badge, EmptyState, PageHeader } from '@/components/ui';
 import { canViewSection, requireAdminPage } from '@/lib/admin';
 import { formatDate, formatMoney } from '@/lib/format';
 import { prisma } from '@/lib/prisma';
+import { parsePageParams } from '@/lib/pagination';
+import { Pagination } from '@/components/pagination';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Admin Customers' };
 
-export default async function AdminCustomersPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+export default async function AdminCustomersPage({ searchParams }: { searchParams: Promise<{ q?: string; page?: string; limit?: string }> }) {
   const viewer = await requireAdminPage();
   if (!canViewSection(viewer, 'customers')) return <div className="card-base"><EmptyState icon={Users} title="No access" description="Your role does not include customers.manage." /></div>;
-  const { q } = await searchParams;
+  const { q, page: pageParam, limit: limitParam } = await searchParams;
   const query = (q ?? '').trim().slice(0, 80);
-  const users = await prisma.user.findMany({
-    where: query ? { OR: [{ name: { contains: query, mode: 'insensitive' } }, { email: { contains: query, mode: 'insensitive' } }] } : {},
-    orderBy: { createdAt: 'desc' },
-    take: 80,
-    include: { role: true, wallet: { select: { balanceUsd: true } }, reseller: { select: { status: true, companyName: true } }, affiliate: { select: { status: true } }, _count: { select: { services: true, orders: true, invoices: true } } },
-  });
+  const { page, limit, skip, totalPages } = parsePageParams({ page: pageParam, limit: limitParam }, { defaultLimit: 25 });
+  const where = query ? { OR: [{ name: { contains: query, mode: 'insensitive' as const } }, { email: { contains: query, mode: 'insensitive' as const } }] } : {};
+  const [users, total] = await Promise.all([
+    prisma.user.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      skip,
+      take: limit,
+      include: { role: true, wallet: { select: { balanceUsd: true } }, reseller: { select: { status: true, companyName: true } }, affiliate: { select: { status: true } }, _count: { select: { services: true, orders: true, invoices: true } } },
+    }),
+    prisma.user.count({ where }),
+  ]);
 
   return (
     <div>
@@ -51,6 +59,7 @@ export default async function AdminCustomersPage({ searchParams }: { searchParam
           </div>
         </div>
       )}
+      <Pagination page={page} pages={totalPages(total)} basePath="/admin/customers" params={{ q: query || undefined }} />
     </div>
   );
 }

@@ -5,6 +5,8 @@ import { decryptSecret, randomBase64Url } from '../crypto';
 import { logApi } from '../http';
 import { addCycleDuration } from '../format';
 import { BILLING_CYCLES } from '../constants';
+import { withCircuitBreaker } from '../resilience';
+import { normaliseSafeBaseUrl } from '../ssrf';
 
 export class PterodactylError extends Error {
   status: number | null;
@@ -51,7 +53,11 @@ function panelKey(panel: PterodactylPanel, kind: RequestKind): string {
 }
 
 function normaliseBaseUrl(url: string): string {
-  return url.trim().replace(/\/+$/, '');
+  try {
+    return normaliseSafeBaseUrl(url, 'Pterodactyl panel URL');
+  } catch (error) {
+    throw new PterodactylError(error instanceof Error ? error.message : 'Invalid Pterodactyl panel URL.', 400);
+  }
 }
 
 function extractError(body: unknown, fallback: string): string {
@@ -61,6 +67,20 @@ function extractError(body: unknown, fallback: string): string {
 }
 
 async function ptFetch<T>(
+  panel: PterodactylPanel,
+  kind: RequestKind,
+  method: string,
+  path: string,
+  body?: unknown,
+  timeoutMs = 15000
+): Promise<T> {
+  return withCircuitBreaker(`provider:pterodactyl:${panel.id}`, () => ptFetchInner<T>(panel, kind, method, path, body, timeoutMs), {
+    failureThreshold: 4,
+    cooldownMs: 30_000,
+  });
+}
+
+async function ptFetchInner<T>(
   panel: PterodactylPanel,
   kind: RequestKind,
   method: string,

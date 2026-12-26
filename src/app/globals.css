@@ -221,3 +221,32 @@ details > summary {
 details > summary::-webkit-details-marker {
   display: none;
 }
+
+/* Cursor spotlight on product cards (pointer-fine devices only) */
+.spotlight-card {
+  position: relative;
+  isolation: isolate;
+}
+.spotlight-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 300ms ease;
+  background: radial-gradient(420px circle at var(--spot-x, 50%) var(--spot-y, 50%), rgb(var(--brand) / 0.16), transparent 62%);
+}
+@media (hover: hover) and (pointer: fine) {
+  .spotlight-card:hover .spotlight-overlay {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spotlight-overlay {
+    display: none;
+  }
+  .spotlight-card {
+    transition: none !important;
+  }
+}

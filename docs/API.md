@@ -16,8 +16,11 @@ Errors use:
 
 ### Customer / admin sessions (cookie)
 
-- `POST /api/auth/login` — body `{ "email", "password", "token"? }`. Sets the HTTP-only `rc_session` cookie. Mutations must send an `Origin` (or `Referer`) matching `APP_URL`/host (CSRF check).
-- `POST /api/auth/register`, `/api/auth/logout`, `/api/auth/verify-email`, `/api/auth/resend-verification`, `/api/auth/forgot-password`, `/api/auth/reset-password`, `/api/auth/2fa/setup`, `/api/auth/2fa/enable`, `/api/auth/2fa/disable`.
+- `POST /api/auth/register` — body `{ "name", "email", "password" }`. Creates a `PENDING` account and sends a 6-digit email OTP. No session is created until verification.
+- `POST /api/auth/verify-otp` — body `{ "email", "code", "purpose": "REGISTER" | "LOGIN" | "EMAIL_VERIFY" }`. Consumes the OTP once. `REGISTER` activates the account and sets the HTTP-only `rc_session` cookie.
+- `POST /api/auth/resend-otp` — body `{ "email", "purpose" }`. Respects the resend cooldown and IP/account rate limits.
+- `POST /api/auth/login` — body `{ "email", "password", "otp"? , "token"? }`. Password is checked first (Argon2id; legacy bcrypt rehashes). Without `otp`, the API sends a login OTP and returns `{ otpRequired: true }`. With a valid OTP it sets the `rc_session` cookie. TOTP is still required when 2FA is enabled. Mutations must send an `Origin` (or `Referer`) matching `APP_URL`/host (CSRF check).
+- `POST /api/auth/logout`, `/api/auth/resend-verification`, `/api/auth/forgot-password`, `/api/auth/reset-password`, `/api/auth/2fa/setup`, `/api/auth/2fa/enable`, `/api/auth/2fa/disable`. `/api/auth/resend-verification` sends an `EMAIL_VERIFY` OTP and returns `{ email, sent, cooldown, devOtp? }`.
 - `PATCH /api/account/preferences`, `POST /api/account/password`, `GET/DELETE /api/account/sessions`.
 
 ### Reseller API keys
@@ -224,7 +227,9 @@ Both routes are idempotent and run queued jobs only after `200`.
 
 ## Cron and operations
 
-Bearer secret: `Authorization: Bearer $CRON_SECRET` for `/api/cron/renewals` and `/api/cron/worker` (GET/POST). `GET /api/health` checks database reachability.
+Bearer secret: `Authorization: Bearer $CRON_SECRET` for `/api/cron/renewals`, `/api/cron/worker` (GET/POST) and `GET /api/metrics`. `GET /api/health` reports database reachability/latency, Redis state, open circuit breakers and email-provider configuration. `GET /api/metrics` requires `CRON_SECRET` or an admin session and reports P50/P95/P99 latency, error rates, cache hit ratio, job counts and database latency.
+
+Reseller list endpoints support `limit` (max 100) and cursor pagination (`cursor` from `pageInfo.nextCursor`) plus filters: `GET /api/v1/reseller/orders` (`status`), `GET /api/v1/reseller/services` (`status`). Catalog API responses are cached in Redis/memory for 60 seconds and invalidated on admin product/settings changes.
 
 `/api/cron/worker` schedules periodic jobs idempotently and processes the queue:
 `PROVISION_ORDER`, `SYNC_SERVICE`, `SYNC_ALL_SERVICES`, `RECONCILE_PAYMENTS`, `RETRY_WEBHOOKS`, `RENEWAL_CYCLE`, `SYNC_RESELLERS`, `CLEANUP`.

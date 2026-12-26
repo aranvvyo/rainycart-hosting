@@ -18,7 +18,7 @@ const schema = z.object({
 
 export async function POST(request: NextRequest) {
   if (!isSameOrigin(request)) return fail('Cross-site request blocked.', 403);
-  const limited = rateLimit(`quote:${getClientIp(request)}`, 90, 60 * 1000);
+  const limited = await rateLimit(`quote:${getClientIp(request)}`, 90, 60 * 1000);
   if (!limited.allowed) return tooMany(limited.retryAfter);
   const body = await request.json().catch(() => null);
   const parsed = schema.safeParse(body);

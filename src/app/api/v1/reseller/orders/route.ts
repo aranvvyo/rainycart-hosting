@@ -4,6 +4,7 @@ import { ok, fail } from '@/lib/http';
 import { prisma } from '@/lib/prisma';
 import { runJobs } from '@/lib/jobs';
 import { authenticateResellerRequest, logResellerRequest, placeResellerOrder, ResellerOrderError } from '@/lib/reseller';
+import { cursorCondition, encodeCursor, parseListParams } from '@/lib/pagination';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,9 +51,21 @@ export async function GET(request: NextRequest) {
   const auth = await authenticateResellerRequest(request);
   if ('response' in auth) return auth.response;
   const { reseller, apiKey } = auth.context;
-  const orders = await prisma.order.findMany({ where: { resellerId: reseller.id }, orderBy: { createdAt: 'desc' }, take: 50, include: { items: true, services: true } });
+  const list = parseListParams(request, { defaultLimit: 20, maxLimit: 100 });
+  const status = new URL(request.url).searchParams.get('status');
+  const where = { resellerId: reseller.id, ...(status ? { status: status as never } : {}), ...cursorCondition(list.cursor, 'desc') };
+  const [rows, total] = await Promise.all([
+    prisma.order.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: list.limit + 1, include: { items: true, services: true } }),
+    prisma.order.count({ where: { resellerId: reseller.id, ...(status ? { status: status as never } : {}) } }),
+  ]);
+  const hasMore = rows.length > list.limit;
+  const orders = hasMore ? rows.slice(0, list.limit) : rows;
+  const last = orders[orders.length - 1];
   await logResellerRequest(request, 200, true, reseller.id, null, started, { apiKeyId: apiKey.id, resellerId: reseller.id });
-  return ok({ orders: orders.map(serializeResellerOrder) });
+  return ok({
+    orders: orders.map(serializeResellerOrder),
+    pageInfo: { limit: list.limit, total, hasMore, nextCursor: hasMore && last ? encodeCursor({ createdAt: last.createdAt, id: last.id }) : null },
+  });
 }
 
 export async function POST(request: NextRequest) {

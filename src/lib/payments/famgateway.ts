@@ -2,6 +2,7 @@ import 'server-only';
 import crypto from 'node:crypto';
 import { timingSafeEqualString } from '../crypto';
 import { logApi } from '../http';
+import { withCircuitBreaker } from '../resilience';
 
 /** Official FamGateway REST base. Docs: https://famgateway.in/docs/api-reference.php */
 export const FAMGATEWAY_BASE = 'https://famgateway.in/api';
@@ -95,7 +96,7 @@ export async function createFamOrder(input: {
   if (!Number.isFinite(input.amountInr) || input.amountInr < 1) {
     throw new FamGatewayError('FamGateway order amount must be at least ₹1.00.');
   }
-  const response = await famRequest<FamOrderResponse>({
+  const response = await withCircuitBreaker('payment:famgateway', () => famRequest<FamOrderResponse>({
     apiKey: input.apiKey,
     method: 'POST',
     path: '/create-order.php',
@@ -107,7 +108,7 @@ export async function createFamOrder(input: {
       redirect_url: input.redirectUrl,
       webhook_url: input.webhookUrl,
     },
-  });
+  }), { failureThreshold: 5, cooldownMs: 60_000 });
   if (!response?.data?.order_id) {
     throw new FamGatewayError(response?.message || 'FamGateway did not return an order id.');
   }
@@ -152,11 +153,11 @@ export function normaliseFamVerification(body: unknown): FamVerification {
 
 /** Authoritative server-to-server verification. Never use the browser redirect as proof of payment. */
 export async function verifyFamOrder(apiKey: string, providerOrderId: string): Promise<FamVerification> {
-  const body = await famRequest<unknown>({
+  const body = await withCircuitBreaker('payment:famgateway', () => famRequest<unknown>({
     apiKey,
     method: 'GET',
     path: `/verify-order.php?order_id=${encodeURIComponent(providerOrderId)}`,
-  });
+  }), { failureThreshold: 5, cooldownMs: 60_000 });
   return normaliseFamVerification(body);
 }
 

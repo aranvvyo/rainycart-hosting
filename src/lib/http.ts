@@ -1,5 +1,8 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { prisma } from './prisma';
+import { distributedRateLimit } from './redis';
+import { log } from './logger';
+import { recordMetric } from './metrics';
 
 export function ok<T>(data: T, init?: number) {
   return NextResponse.json({ ok: true, data }, { status: init ?? 200 });
@@ -54,25 +57,14 @@ export function tooMany(retryAfterSeconds = 60) {
   );
 }
 
-type Bucket = { count: number; resetAt: number };
-const buckets = new Map<string, Bucket>();
-
-/** In-process fixed window limiter for auth and poll endpoints. Reseller API limits are DB-backed. */
-export function rateLimit(key: string, limit: number, windowMs: number): { allowed: boolean; retryAfter: number } {
-  const now = Date.now();
-  if (buckets.size > 5000) {
-    for (const [k, b] of buckets) if (b.resetAt < now) buckets.delete(k);
-  }
-  const bucket = buckets.get(key);
-  if (!bucket || bucket.resetAt <= now) {
-    buckets.set(key, { count: 1, resetAt: now + windowMs });
-    return { allowed: true, retryAfter: 0 };
-  }
-  bucket.count += 1;
-  if (bucket.count > limit) {
-    return { allowed: false, retryAfter: Math.ceil((bucket.resetAt - now) / 1000) };
-  }
-  return { allowed: true, retryAfter: 0 };
+/**
+ * Fixed-window limiter for auth, checkout and polling endpoints.
+ * Uses Upstash Redis when configured (shared across serverless instances) and falls back to memory.
+ * Reseller API limits remain DB-backed per API key.
+ */
+export async function rateLimit(key: string, limit: number, windowMs: number): Promise<{ allowed: boolean; retryAfter: number }> {
+  const result = await distributedRateLimit(key, limit, windowMs);
+  return { allowed: result.allowed, retryAfter: result.retryAfter };
 }
 
 export async function logApi(input: {
@@ -87,6 +79,18 @@ export async function logApi(input: {
   reference?: string | null;
   error?: string | null;
 }) {
+  if (input.durationMs !== undefined && input.durationMs !== null) {
+    recordMetric(input.source, input.durationMs, input.ok ?? false);
+  }
+  log(input.ok ? 'info' : 'warn', 'api.call', {
+    source: input.source,
+    method: input.method,
+    path: input.path.split('?')[0],
+    status: input.statusCode ?? undefined,
+    ok: input.ok ?? false,
+    durationMs: input.durationMs ?? undefined,
+    error: input.error ?? undefined,
+  });
   try {
     await prisma.apiLog.create({
       data: {
@@ -129,6 +133,10 @@ export async function audit(input: {
   } catch (error) {
     console.error('[audit] could not persist audit log', error);
   }
+}
+
+export function requestIdFrom(request: Request): string | null {
+  return request.headers.get('x-request-id')?.slice(0, 100) ?? null;
 }
 
 export function parsePagination(request: Request, defaultLimit = 50): { page: number; limit: number; skip: number } {

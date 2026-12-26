@@ -4,6 +4,8 @@ import { notify, notifyStaff } from './notifications';
 import { suspendHostingService } from './provisioning/pterodactyl';
 import { attemptAutoRenewal, computeRenewalUsd } from './renewals';
 import { getWalletConfig } from './wallet';
+import { enqueueEmail } from './email-queue';
+import { expiryEmail, renewalReminderEmail } from './email-templates';
 
 /**
  * Scheduled renewal cycle:
@@ -36,7 +38,7 @@ export async function processRenewalCycle(): Promise<{
   /* --------------------------- Upcoming reminders --------------------------- */
   const upcoming = await prisma.hostingService.findMany({
     where: { status: 'ACTIVE', nextDueAt: { gte: now, lte: soon } },
-    include: { user: { select: { id: true } } },
+    include: { user: { select: { id: true, email: true, name: true } } },
   });
   for (const service of upcoming) {
     if (!service.nextDueAt) continue;
@@ -51,13 +53,25 @@ export async function processRenewalCycle(): Promise<{
       type: 'WARNING',
       link: '/dashboard/renewals',
     });
+    if (service.user?.email) {
+      await enqueueEmail({
+        to: service.user.email,
+        content: renewalReminderEmail({
+          name: service.user.name,
+          serviceName: service.name,
+          dueDate: service.nextDueAt.toLocaleDateString('en-GB'),
+          amount: `$${amountUsd.toFixed(2)} USD`,
+        }),
+        idempotencyKey: `renewal-reminder:${service.id}:${service.nextDueAt.toISOString()}`,
+      });
+    }
     reminded += 1;
   }
 
   /* --------------------- Due services: auto-renew / grace ------------------- */
   const due = await prisma.hostingService.findMany({
     where: { status: { in: ['ACTIVE', 'SUSPENDED', 'EXPIRED'] }, nextDueAt: { lt: now } },
-    include: { pterodactylMapping: true, user: { select: { id: true } } },
+    include: { pterodactylMapping: true, user: { select: { id: true, email: true, name: true } } },
     orderBy: { nextDueAt: 'asc' },
   });
 
@@ -118,6 +132,13 @@ export async function processRenewalCycle(): Promise<{
         type: 'WARNING',
         link: '/dashboard/renewals',
       });
+      if (service.user?.email) {
+        await enqueueEmail({
+          to: service.user.email,
+          content: expiryEmail({ name: service.user.name, serviceName: service.name, dueDate: service.nextDueAt.toLocaleDateString('en-GB') }),
+          idempotencyKey: `service-expired:${service.id}:${service.nextDueAt.toISOString()}`,
+        });
+      }
       await prisma.auditLog.create({ data: { action: 'renewal.expired', entity: 'HostingService', entityId: service.id, metadata: { dueAt: service.nextDueAt.toISOString() } } });
       expired += 1;
     } catch (error) {

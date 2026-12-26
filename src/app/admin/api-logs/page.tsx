@@ -4,14 +4,21 @@ import { Badge, EmptyState, PageHeader } from '@/components/ui';
 import { canViewSection, requireAdminPage } from '@/lib/admin';
 import { formatDateTime } from '@/lib/format';
 import { prisma } from '@/lib/prisma';
+import { parsePageParams } from '@/lib/pagination';
+import { Pagination } from '@/components/pagination';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Admin API Logs' };
 
-export default async function AdminApiLogsPage() {
+export default async function AdminApiLogsPage({ searchParams }: { searchParams: Promise<{ page?: string; limit?: string }> }) {
   const viewer = await requireAdminPage();
   if (!canViewSection(viewer, 'api-logs')) return <div className="card-base"><EmptyState icon={Code2} title="No access" description="Your role does not include logs.view." /></div>;
-  const logs = await prisma.apiLog.findMany({ orderBy: { createdAt: 'desc' }, take: 150 });
+  const { page: pageParam, limit: limitParam } = await searchParams;
+  const { page, limit, skip, totalPages } = parsePageParams({ page: pageParam, limit: limitParam }, { defaultLimit: 50 });
+  const [logs, total] = await Promise.all([
+    prisma.apiLog.findMany({ orderBy: { createdAt: 'desc' }, skip, take: limit }),
+    prisma.apiLog.count(),
+  ]);
   return (
     <div>
       <PageHeader title="API Logs" description="Outbound and inbound provider calls for Pterodactyl, FamGateway, NOWPayments, exchange rates and the reseller API. Secrets and request bodies are never logged here." />
@@ -35,6 +42,7 @@ export default async function AdminApiLogsPage() {
           </table>
         </div>
       )}
+      <Pagination page={page} pages={totalPages(total)} basePath="/admin/api-logs" />
     </div>
   );
 }

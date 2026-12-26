@@ -1,13 +1,43 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { redisHealth } from '@/lib/redis';
+import { breakerSnapshot } from '@/lib/resilience';
+import { emailConfigured, emailProviderName } from '@/lib/email';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
+  const started = Date.now();
+  let databaseReachable = false;
+  let databaseLatencyMs: number | null = null;
   try {
+    const dbStarted = Date.now();
     await prisma.$queryRaw`SELECT 1`;
-    return NextResponse.json({ ok: true, status: 'healthy', database: 'reachable', time: new Date().toISOString() });
+    databaseLatencyMs = Date.now() - dbStarted;
+    databaseReachable = true;
   } catch {
-    return NextResponse.json({ ok: false, status: 'unhealthy', database: 'unreachable' }, { status: 503 });
+    databaseReachable = false;
   }
+  const redis = await redisHealth().catch(() => ({ configured: false, reachable: false, circuitOpen: false }));
+  const breakers = breakerSnapshot();
+  const openBreakers = Object.entries(breakers)
+    .filter(([, value]) => value.open)
+    .map(([name]) => name);
+  const emailReady = emailConfigured();
+  const status = databaseReachable ? (openBreakers.length > 0 ? 'degraded' : 'healthy') : 'unhealthy';
+
+  return NextResponse.json(
+    {
+      ok: databaseReachable,
+      status,
+      database: databaseReachable ? 'reachable' : 'unreachable',
+      databaseLatencyMs,
+      redis,
+      openCircuits: openBreakers,
+      email: { provider: emailProviderName(), configured: emailReady },
+      durationMs: Date.now() - started,
+      time: new Date().toISOString(),
+    },
+    { status: databaseReachable ? 200 : 503, headers: { 'Cache-Control': 'no-store' } }
+  );
 }

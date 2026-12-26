@@ -21,6 +21,8 @@ import {
 import { audit } from './http';
 import { notify } from './notifications';
 import { postWalletMovement, usdToMinor, WalletError } from './wallet';
+import { enqueueEmail } from './email-queue';
+import { orderConfirmationEmail, paymentConfirmationEmail, walletEmail } from './email-templates';
 
 export { PricingError };
 
@@ -328,6 +330,18 @@ export async function createOrder(params: CreateOrderParams) {
     metadata: { orderNumber: created.orderNumber, total: Number(created.total), currency: created.currency },
     ip: params.ip,
   });
+  if (!params.resellerId && user.email) {
+    await enqueueEmail({
+      to: user.email,
+      content: orderConfirmationEmail({
+        name: user.name,
+        orderNumber: created.orderNumber,
+        total: `${Number(created.total).toFixed(2)} ${created.currency}`,
+        product: created.items[0]?.productName ?? 'Swappy service',
+      }),
+      idempotencyKey: `order-created:${created.id}`,
+    });
+  }
   return created;
 }
 
@@ -632,6 +646,37 @@ export async function settleOrder(
       entityId: orderId,
       metadata: { gateway: input.gateway, paymentId: input.paymentId ?? null },
     });
+    const emailOrder = await prisma.order.findUnique({
+      where: { id: orderId },
+      select: { orderNumber: true, total: true, currency: true, baseTotalUsd: true, userId: true, user: { select: { email: true, name: true } } },
+    });
+    if (emailOrder?.user.email) {
+      if (result.walletTopup) {
+        const wallet = await prisma.wallet.findUnique({ where: { userId: emailOrder.userId }, select: { balanceUsd: true } });
+        await enqueueEmail({
+          to: emailOrder.user.email,
+          content: walletEmail({
+            name: emailOrder.user.name,
+            direction: 'credit',
+            amount: `$${Number(emailOrder.baseTotalUsd).toFixed(2)} USD`,
+            description: `Wallet top-up · ${emailOrder.orderNumber}`,
+            balance: `$${Number(wallet?.balanceUsd ?? 0).toFixed(2)} USD`,
+          }),
+          idempotencyKey: `wallet-topup:${orderId}`,
+        });
+      } else {
+        await enqueueEmail({
+          to: emailOrder.user.email,
+          content: paymentConfirmationEmail({
+            name: emailOrder.user.name,
+            orderNumber: emailOrder.orderNumber,
+            amount: `${Number(emailOrder.total).toFixed(2)} ${emailOrder.currency}`,
+            method: input.gateway,
+          }),
+          idempotencyKey: `payment-confirmed:${orderId}`,
+        });
+      }
+    }
   }
   return result;
 }

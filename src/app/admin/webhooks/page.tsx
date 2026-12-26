@@ -4,14 +4,21 @@ import { Badge, EmptyState, PageHeader } from '@/components/ui';
 import { canViewSection, requireAdminPage } from '@/lib/admin';
 import { formatDateTime } from '@/lib/format';
 import { prisma } from '@/lib/prisma';
+import { parsePageParams } from '@/lib/pagination';
+import { Pagination } from '@/components/pagination';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Admin Webhooks' };
 
-export default async function AdminWebhooksPage() {
+export default async function AdminWebhooksPage({ searchParams }: { searchParams: Promise<{ page?: string; limit?: string }> }) {
   const viewer = await requireAdminPage();
   if (!canViewSection(viewer, 'webhooks')) return <div className="card-base"><EmptyState icon={Webhook} title="No access" description="Your role does not include logs.view." /></div>;
-  const webhooks = await prisma.webhook.findMany({ orderBy: { createdAt: 'desc' }, take: 100 });
+  const { page: pageParam, limit: limitParam } = await searchParams;
+  const { page, limit, skip, totalPages } = parsePageParams({ page: pageParam, limit: limitParam }, { defaultLimit: 25 });
+  const [webhooks, total] = await Promise.all([
+    prisma.webhook.findMany({ orderBy: { createdAt: 'desc' }, skip, take: limit }),
+    prisma.webhook.count(),
+  ]);
   return (
     <div>
       <PageHeader title="Webhooks" description="Inbound payment webhooks from FamGateway and NOWPayments. Signatures are verified against the raw request body; failed or ignored deliveries stay recorded for investigation. Only server-side provider verification settles an order." />
@@ -40,6 +47,7 @@ export default async function AdminWebhooksPage() {
           })}
         </div>
       )}
+      <Pagination page={page} pages={totalPages(total)} basePath="/admin/webhooks" />
     </div>
   );
 }

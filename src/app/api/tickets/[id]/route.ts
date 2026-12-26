@@ -17,7 +17,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   if (!user) return fail('Sign in first.', 401);
   if (!verifyCsrf(request)) return fail('Cross-site request blocked.', 403);
   const { id } = await context.params;
-  const limited = rateLimit(`ticket-reply:${user.id}`, 30, 5 * 60 * 1000);
+  const limited = await rateLimit(`ticket-reply:${user.id}`, 30, 5 * 60 * 1000);
   if (!limited.allowed) return tooMany(limited.retryAfter);
   const ticket = await prisma.supportTicket.findFirst({ where: { id, userId: user.id } });
   if (!ticket) return fail('Ticket not found.', 404);

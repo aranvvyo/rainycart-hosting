@@ -17,7 +17,7 @@ export async function POST(request: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return fail('Sign in first.', 401);
   if (!verifyCsrf(request)) return fail('Cross-site request blocked.', 403);
-  const limited = rateLimit(`password:${user.id}`, 6, 10 * 60 * 1000);
+  const limited = await rateLimit(`password:${user.id}`, 6, 10 * 60 * 1000);
   if (!limited.allowed) return tooMany(limited.retryAfter);
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail('Enter your current password and a new password.', 422);

@@ -21,6 +21,10 @@ import { adminAdjustWallet, processWithdrawal, postWalletMovement, usdToMinor, W
 import { reconcileFamPayments, retryFailedWebhooks } from '@/lib/payments/service';
 import { retryJob, runJobs } from '@/lib/jobs';
 import { DIAGNOSTIC_TARGETS, runDiagnostics } from '@/lib/diagnostics';
+import { invalidateCatalogCache } from '@/lib/catalog';
+import { assertSafeOutboundUrl } from '@/lib/ssrf';
+import { enqueueEmail } from '@/lib/email-queue';
+import { refundEmail, walletEmail } from '@/lib/email-templates';
 
 export const dynamic = 'force-dynamic';
 
@@ -221,7 +225,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
   const user = await getCurrentUser();
   if (!user) return fail('Sign in first.', 401);
   if (!verifyCsrf(request)) return fail('Cross-site request blocked.', 403);
-  const limited = rateLimit(`admin-api:${user.id}`, 120, 60 * 1000);
+  const limited = await rateLimit(`admin-api:${user.id}`, 120, 60 * 1000);
   if (!limited.allowed) return tooMany(limited.retryAfter);
   const { path } = await context.params;
   const denied = guard(user, path[0]);
@@ -236,6 +240,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
       const parsed = productSchema.safeParse(body);
       if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the product form.', 422);
       const product = await prisma.product.create({ data: buildProductData(parsed.data) as never });
+      await invalidateCatalogCache();
       await audit({ userId: user.id, action: 'product.created', entity: 'Product', entityId: product.id, ip });
       return ok(product);
     }
@@ -246,6 +251,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
         if (parsed.data.isDefault) await tx.productConfiguration.updateMany({ where: { productId: id }, data: { isDefault: false } });
         return tx.productConfiguration.create({ data: { productId: id, ...parsed.data, isDefault: Boolean(parsed.data.isDefault) } });
       });
+      await invalidateCatalogCache();
       await audit({ userId: user.id, action: 'product.configuration_added', entity: 'Product', entityId: id, ip });
       return ok(config);
     }
@@ -253,6 +259,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
       const parsed = z.object({ name: z.string().trim().min(1).max(80), description: z.string().trim().max(300).optional().nullable(), priceUsd: z.number().min(0).max(100000), isActive: z.boolean().optional() }).safeParse(body);
       if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the add-on values.', 422);
       const addon = await prisma.productAddon.create({ data: { productId: id, name: parsed.data.name, description: parsed.data.description || null, priceUsd: parsed.data.priceUsd, isActive: parsed.data.isActive ?? true } });
+      await invalidateCatalogCache();
       await audit({ userId: user.id, action: 'product.addon_added', entity: 'Product', entityId: id, ip });
       return ok(addon);
     }
@@ -260,6 +267,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
     if (seg === 'suppliers' && path.length === 1) {
       const parsed = supplierSchema.safeParse(body);
       if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the supplier form.', 422);
+      if (parsed.data.baseUrl) {
+        try { assertSafeOutboundUrl(parsed.data.baseUrl, 'Supplier base URL'); } catch (error) { return fail(error instanceof Error ? error.message : 'Invalid supplier base URL.', 422); }
+      }
       const supplier = await prisma.supplier.create({ data: buildSupplierData(parsed.data) as never });
       await audit({ userId: user.id, action: 'supplier.created', entity: 'Supplier', entityId: supplier.id, ip });
       return ok(supplier);
@@ -277,10 +287,16 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
       const parsed = panelSchema.safeParse(body);
       if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the panel form.', 422);
       if (!parsed.data.applicationKey) return fail('Application API key is required.', 422);
-      const exists = await prisma.pterodactylPanel.findUnique({ where: { baseUrl: parsed.data.baseUrl } });
+      let safePanelUrl: string;
+      try {
+        safePanelUrl = assertSafeOutboundUrl(parsed.data.baseUrl, 'Panel URL').toString().replace(/\/+$/, '');
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : 'Invalid panel URL.', 422);
+      }
+      const exists = await prisma.pterodactylPanel.findUnique({ where: { baseUrl: safePanelUrl } });
       if (exists) return fail('A panel with this URL already exists.', 409);
       const panel = await prisma.pterodactylPanel.create({
-        data: { name: parsed.data.name, baseUrl: parsed.data.baseUrl, applicationKeyEncrypted: encryptSecret(parsed.data.applicationKey as string), clientKeyEncrypted: parsed.data.clientKey ? encryptSecret(parsed.data.clientKey) : null, clientKeyNote: parsed.data.clientKeyNote || null, isActive: parsed.data.isActive ?? true },
+        data: { name: parsed.data.name, baseUrl: safePanelUrl, applicationKeyEncrypted: encryptSecret(parsed.data.applicationKey as string), clientKeyEncrypted: parsed.data.clientKey ? encryptSecret(parsed.data.clientKey) : null, clientKeyNote: parsed.data.clientKeyNote || null, isActive: parsed.data.isActive ?? true },
       });
       await audit({ userId: user.id, action: 'pterodactyl.created', entity: 'PterodactylPanel', entityId: panel.id, ip });
       return ok({ id: panel.id });
@@ -359,6 +375,13 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
       if (movement.duplicate) return fail('Duplicate adjustment reference.', 409);
       const balanceUsd = Number(movement.balanceMinor) / 100;
       await notify(id, { title: 'Wallet adjusted', body: `An administrator ${amount > 0 ? 'credited' : 'debited'} $${Math.abs(amount).toFixed(2)}: ${parsed.data.description}`, type: amount > 0 ? 'SUCCESS' : 'WARNING', link: '/dashboard/wallet' });
+      if (target.email) {
+        await enqueueEmail({
+          to: target.email,
+          content: walletEmail({ name: target.name, direction: amount > 0 ? 'credit' : 'debit', amount: `$${Math.abs(amount).toFixed(2)} USD`, description: parsed.data.description, balance: `$${balanceUsd.toFixed(2)} USD` }),
+          idempotencyKey: `wallet-adjust:${movement.transaction.id}`,
+        });
+      }
       await audit({ userId: user.id, action: 'wallet.adjusted', entity: 'Wallet', entityId: id, metadata: { amountUsd: amount, description: parsed.data.description, txRef: movement.transaction.txRef }, ip });
       return ok({ balanceUsd, balanceMinor: movement.balanceMinor.toString(), transactionId: movement.transaction.id });
     }
@@ -418,7 +441,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
     }
     /* ------------------------------ Diagnostics ---------------------------- */
     if (seg === 'diagnostics' && id === 'run' && path.length === 2) {
-      const diagLimit = rateLimit(`admin-diagnostics:${user.id}`, 10, 60 * 1000);
+      const diagLimit = await rateLimit(`admin-diagnostics:${user.id}`, 10, 60 * 1000);
       if (!diagLimit.allowed) return tooMany(diagLimit.retryAfter);
       const parsed = z
         .object({ targets: z.array(z.enum(DIAGNOSTIC_TARGETS)).min(1).optional() })
@@ -527,7 +550,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ p
   const user = await getCurrentUser();
   if (!user) return fail('Sign in first.', 401);
   if (!verifyCsrf(request)) return fail('Cross-site request blocked.', 403);
-  const limited = rateLimit(`admin-api:${user.id}`, 120, 60 * 1000);
+  const limited = await rateLimit(`admin-api:${user.id}`, 120, 60 * 1000);
   if (!limited.allowed) return tooMany(limited.retryAfter);
   const { path } = await context.params;
   const denied = guard(user, path[0]);
@@ -541,12 +564,16 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ p
       const parsed = productSchema.partial().safeParse(body);
       if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the product form.', 422);
       const product = await prisma.product.update({ where: { id }, data: buildProductData(parsed.data) as never });
+      await invalidateCatalogCache();
       await audit({ userId: user.id, action: 'product.updated', entity: 'Product', entityId: id, ip });
       return ok(product);
     }
     if (seg === 'suppliers' && id) {
       const parsed = supplierSchema.partial().safeParse(body);
       if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the supplier form.', 422);
+      if (parsed.data.baseUrl) {
+        try { assertSafeOutboundUrl(parsed.data.baseUrl, 'Supplier base URL'); } catch (error) { return fail(error instanceof Error ? error.message : 'Invalid supplier base URL.', 422); }
+      }
       const supplier = await prisma.supplier.update({ where: { id }, data: buildSupplierData(parsed.data) });
       await audit({ userId: user.id, action: 'supplier.updated', entity: 'Supplier', entityId: id, ip });
       return ok(supplier);
@@ -556,7 +583,13 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ p
       if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the panel form.', 422);
       const data: Record<string, unknown> = {};
       if (parsed.data.name !== undefined) data.name = parsed.data.name;
-      if (parsed.data.baseUrl !== undefined) data.baseUrl = parsed.data.baseUrl;
+      if (parsed.data.baseUrl !== undefined) {
+        try {
+          data.baseUrl = assertSafeOutboundUrl(parsed.data.baseUrl, 'Panel URL').toString().replace(/\/+$/, '');
+        } catch (error) {
+          return fail(error instanceof Error ? error.message : 'Invalid panel URL.', 422);
+        }
+      }
       if (parsed.data.applicationKey) data.applicationKeyEncrypted = encryptSecret(parsed.data.applicationKey);
       if (parsed.data.clientKey !== undefined) data.clientKeyEncrypted = parsed.data.clientKey ? encryptSecret(parsed.data.clientKey) : null;
       if (parsed.data.clientKeyNote !== undefined) data.clientKeyNote = parsed.data.clientKeyNote || null;
@@ -707,11 +740,13 @@ export async function DELETE(_request: NextRequest, context: { params: Promise<{
   try {
     if (seg === 'configurations' && id) {
       await prisma.productConfiguration.delete({ where: { id } });
+      await invalidateCatalogCache();
       await audit({ userId: user.id, action: 'product.configuration_deleted', entity: 'ProductConfiguration', entityId: id, ip });
       return ok({ deleted: true });
     }
     if (seg === 'addons' && id) {
       await prisma.productAddon.delete({ where: { id } });
+      await invalidateCatalogCache();
       await audit({ userId: user.id, action: 'product.addon_deleted', entity: 'ProductAddon', entityId: id, ip });
       return ok({ deleted: true });
     }
@@ -724,6 +759,7 @@ export async function DELETE(_request: NextRequest, context: { params: Promise<{
     }
     if (seg === 'products' && id) {
       const product = await prisma.product.update({ where: { id }, data: { isActive: false, isFeatured: false } });
+      await invalidateCatalogCache();
       await audit({ userId: user.id, action: 'product.archived', entity: 'Product', entityId: id, ip });
       return ok({ archived: true, id: product.id });
     }
@@ -844,9 +880,12 @@ async function refundOrderToWallet(orderId: string, adminId: string, adminEmail:
       if (service.hasMapping) await terminateHostingService(service.id).catch(() => null);
     }
     let userEmail: string | undefined;
-    const order = await prisma.order.findUnique({ where: { id: orderId }, include: { user: { select: { id: true, email: true } } } });
+    const order = await prisma.order.findUnique({ where: { id: orderId }, include: { user: { select: { id: true, email: true, name: true } } } });
     userEmail = order?.user.email;
     if (order) await notify(order.user.id, { title: 'Order refunded to wallet', body: `Order ${result.orderNumber} was refunded. $${result.amountUsd.toFixed(2)} was credited to your wallet.`, type: 'SUCCESS', link: '/dashboard/wallet' });
+    if (order?.user.email) {
+      await enqueueEmail({ to: order.user.email, content: refundEmail({ name: order.user.name, orderNumber: result.orderNumber, amount: `$${result.amountUsd.toFixed(2)} USD` }), idempotencyKey: `refund:${orderId}` });
+    }
     return { ...result, userEmail };
   });
 }

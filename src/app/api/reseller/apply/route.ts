@@ -18,7 +18,7 @@ export async function POST(request: NextRequest) {
   if (!user) return fail('Sign in or create an account before applying.', 401);
   if (!verifyCsrf(request)) return fail('Cross-site request blocked.', 403);
   if (!user.emailVerifiedAt) return fail('Verify your email address before applying to be a reseller.', 403);
-  const limited = rateLimit(`reseller-apply:${user.id}`, 4, 60 * 60 * 1000);
+  const limited = await rateLimit(`reseller-apply:${user.id}`, 4, 60 * 60 * 1000);
   if (!limited.allowed) return tooMany(limited.retryAfter);
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the application form.', 422);

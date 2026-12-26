@@ -2,6 +2,7 @@ import 'server-only';
 import crypto from 'node:crypto';
 import { timingSafeEqualString } from '../crypto';
 import { logApi } from '../http';
+import { withCircuitBreaker } from '../resilience';
 
 /** NOWPayments REST API. Docs: https://nowpayments.io/doc/ */
 export const NOWPAYMENTS_BASE = 'https://api.nowpayments.io/v1';
@@ -90,7 +91,7 @@ export async function createNowInvoice(
     cancelUrl: string;
   }
 ): Promise<NowInvoice> {
-  const invoice = await npRequest<NowInvoice>(apiKey, 'POST', '/invoice', {
+  const invoice = await withCircuitBreaker('payment:nowpayments', () => npRequest<NowInvoice>(apiKey, 'POST', '/invoice', {
     price_amount: Number(input.priceAmountUsd.toFixed(2)),
     price_currency: 'usd',
     order_id: input.orderId,
@@ -98,7 +99,7 @@ export async function createNowInvoice(
     ipn_callback_url: input.ipnCallbackUrl,
     success_url: input.successUrl,
     cancel_url: input.cancelUrl,
-  });
+  }), { failureThreshold: 5, cooldownMs: 60_000 });
   if (!invoice?.invoice_url || !invoice?.id) {
     throw new NowPaymentsError('NOWPayments did not return an invoice URL.');
   }
@@ -106,7 +107,7 @@ export async function createNowInvoice(
 }
 
 export async function getNowPayment(apiKey: string, paymentId: string): Promise<Record<string, unknown>> {
-  return npRequest<Record<string, unknown>>(apiKey, 'GET', `/payment/${encodeURIComponent(paymentId)}`);
+  return withCircuitBreaker('payment:nowpayments', () => npRequest<Record<string, unknown>>(apiKey, 'GET', `/payment/${encodeURIComponent(paymentId)}`), { failureThreshold: 5, cooldownMs: 60_000 });
 }
 
 function sortDeep(value: unknown): unknown {

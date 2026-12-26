@@ -7,23 +7,27 @@ import { ORDER_STATUS_LABELS, type CurrencyCode } from '@/lib/constants';
 import { formatMoney, relativeTime, titleCase } from '@/lib/format';
 import { prisma } from '@/lib/prisma';
 import { cn } from '@/lib/utils';
+import { parsePageParams } from '@/lib/pagination';
+import { Pagination } from '@/components/pagination';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Admin Orders' };
 
 const FILTERS = ['ALL', 'PENDING_PAYMENT', 'PROVISIONING', 'ACTIVE', 'PROVISIONING_FAILED', 'FAILED', 'REFUNDED', 'CANCELLED'];
 
-export default async function AdminOrdersPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
+export default async function AdminOrdersPage({ searchParams }: { searchParams: Promise<{ status?: string; page?: string; limit?: string }> }) {
   const viewer = await requireAdminPage();
   if (!canViewSection(viewer, 'orders')) return <AccessDenied />;
-  const { status } = await searchParams;
+  const { status, page: pageParam, limit: limitParam } = await searchParams;
   const filter = status && FILTERS.includes(status) ? status : 'ALL';
   const where = {
     ...(filter !== 'ALL' ? { status: filter as 'PENDING_PAYMENT' } : {}),
   };
-  const [orders, counts] = await Promise.all([
-    prisma.order.findMany({ where, orderBy: { createdAt: 'desc' }, take: 80, include: { user: { select: { name: true, email: true } }, items: { select: { productName: true, billingCycle: true } }, services: { select: { id: true, status: true } }, _count: { select: { payments: true } } } }),
+  const { page, limit, skip, totalPages } = parsePageParams({ page: pageParam, limit: limitParam }, { defaultLimit: 25 });
+  const [orders, counts, total] = await Promise.all([
+    prisma.order.findMany({ where, orderBy: { createdAt: 'desc' }, skip, take: limit, include: { user: { select: { name: true, email: true } }, items: { select: { productName: true, billingCycle: true } }, services: { select: { id: true, status: true } }, _count: { select: { payments: true } } } }),
     prisma.order.groupBy({ by: ['status'], _count: { _all: true } }),
+    prisma.order.count({ where }),
   ]);
   const countMap = Object.fromEntries(counts.map((row) => [row.status, row._count._all]));
 
@@ -64,6 +68,7 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
           ))}
         </div>
       )}
+      <Pagination page={page} pages={totalPages(total)} basePath="/admin/orders" params={{ status: filter === 'ALL' ? undefined : filter }} />
     </div>
   );
 }
