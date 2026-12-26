@@ -369,6 +369,11 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
           setError(body?.error || 'Could not create your account. Please try again.');
           return;
         }
+        if (body.data.registered) {
+          // Verification is switched off on the server: no code step. Send the customer to sign in.
+          window.location.href = '/login';
+          return;
+        }
         setStage('otp');
         setOtp('');
         setDevOtp(body.data.devOtp);
