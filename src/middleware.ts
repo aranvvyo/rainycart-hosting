@@ -28,7 +28,7 @@ export function middleware(request: NextRequest) {
   }
   if (pathname.startsWith('/admin') || pathname.startsWith('/dashboard') || pathname.startsWith('/reseller/dashboard')) {
     const url = request.nextUrl.clone();
-    url.pathname = '/login';
+    url.pathname = pathname.startsWith('/admin') ? '/staff-login' : '/login';
     url.search = '';
     url.searchParams.set('next', `${pathname}${search}`);
     const response = NextResponse.redirect(url);

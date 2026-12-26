@@ -195,11 +195,12 @@ function useAction() {
 
 /* -------------------------------- Settings -------------------------------- */
 
-export interface SettingsInitial { siteName: string; supportEmail: string; taxPercent: number; invoiceFooter: string; checkoutNotice: string; testimonials: { name: string; role?: string; quote: string; rating?: number }[] }
+export interface SettingsInitial { siteName: string; supportEmail: string; taxPercent: number; invoiceFooter: string; checkoutNotice: string; testimonials: { name: string; role?: string; quote: string; rating?: number }[]; walletTransfersEnabled: boolean; walletWithdrawalsEnabled: boolean; minWithdrawalUsd: number; autoRenewEnabled: boolean; graceDays: number }
 
 export function SettingsAdmin({ initial }: { initial: SettingsInitial }) {
   const { busy, feedback, run } = useAction();
   const [form, setForm] = useState({ siteName: initial.siteName, supportEmail: initial.supportEmail, taxPercent: String(initial.taxPercent), invoiceFooter: initial.invoiceFooter, checkoutNotice: initial.checkoutNotice });
+  const [wallet, setWallet] = useState({ transfers: initial.walletTransfersEnabled, withdrawals: initial.walletWithdrawalsEnabled, minWithdrawal: String(initial.minWithdrawalUsd), autoRenew: initial.autoRenewEnabled, graceDays: String(initial.graceDays) });
   const [testimonials, setTestimonials] = useState(initial.testimonials);
 
   return (
@@ -214,6 +215,22 @@ export function SettingsAdmin({ initial }: { initial: SettingsInitial }) {
           <div className="sm:col-span-2"><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="s-notice">Checkout notice</label><textarea id="s-notice" className="input-base min-h-[80px] py-3" value={form.checkoutNotice} onChange={(event) => setForm({ ...form, checkoutNotice: event.target.value })} maxLength={500} placeholder="Shown on the checkout page above the pay button." /></div>
         </div>
         <Button type="submit" size="md" className="mt-5" disabled={busy !== null}><Save className="h-4 w-4" /> {busy === 'save' ? 'Saving…' : 'Save store settings'}</Button>
+        <Feedback message={feedback} />
+      </form>
+
+      <form className="card-base p-5 sm:p-6" onSubmit={(event) => { event.preventDefault(); void run('wallet', async () => { await adminApi('settings', 'PATCH', { walletTransfersEnabled: wallet.transfers, walletWithdrawalsEnabled: wallet.withdrawals, minWithdrawalUsd: Number(wallet.minWithdrawal), autoRenewEnabled: wallet.autoRenew, graceDays: Number(wallet.graceDays) }); return 'Wallet and renewal settings saved.'; }); }}>
+        <h2 className="flex items-center gap-2 font-display text-base font-bold text-ink"><Wallet className="h-4 w-4 text-brand" /> Wallet, renewals &amp; billing controls</h2>
+        <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">These switches control customer wallet transfers, cash withdrawal requests, automatic wallet renewals and the grace period before an expired service is suspended. Default tax and currency display are stored above and on the Currency Rates page.</p>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="w-min">Minimum withdrawal (USD)</label><input id="w-min" type="number" min={1} step="0.01" className="input-base" value={wallet.minWithdrawal} onChange={(event) => setWallet({ ...wallet, minWithdrawal: event.target.value })} required /></div>
+          <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="w-grace">Renewal grace period (days)</label><input id="w-grace" type="number" min={0} max={30} className="input-base" value={wallet.graceDays} onChange={(event) => setWallet({ ...wallet, graceDays: event.target.value })} required /></div>
+          <div className="flex flex-col gap-2.5 sm:col-span-2 lg:col-span-1 lg:justify-end">
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-ink"><input type="checkbox" checked={wallet.transfers} onChange={(event) => setWallet({ ...wallet, transfers: event.target.checked })} className="h-4 w-4 accent-[#64E83D]" /> Allow customer wallet transfers</label>
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-ink"><input type="checkbox" checked={wallet.withdrawals} onChange={(event) => setWallet({ ...wallet, withdrawals: event.target.checked })} className="h-4 w-4 accent-[#64E83D]" /> Allow withdrawal requests</label>
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-ink"><input type="checkbox" checked={wallet.autoRenew} onChange={(event) => setWallet({ ...wallet, autoRenew: event.target.checked })} className="h-4 w-4 accent-[#64E83D]" /> Automatic wallet renewals</label>
+          </div>
+        </div>
+        <Button type="submit" size="md" className="mt-5" disabled={busy !== null}><Save className="h-4 w-4" /> {busy === 'wallet' ? 'Saving…' : 'Save wallet & renewal settings'}</Button>
         <Feedback message={feedback} />
       </form>
 

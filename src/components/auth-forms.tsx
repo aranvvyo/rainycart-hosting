@@ -148,7 +148,7 @@ function safeNext(next?: string | null): string | null {
 
 /* --------------------------------- LOGIN ---------------------------------- */
 
-export function LoginForm({ next }: { next?: string | null }) {
+export function LoginForm({ next, mode = 'customer' }: { next?: string | null; mode?: 'customer' | 'admin' }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [token, setToken] = useState('');
@@ -227,15 +227,24 @@ export function LoginForm({ next }: { next?: string | null }) {
 
   return (
     <AuthCard
-      title={stage === 'otp' ? 'Check your email' : 'Welcome back'}
-      subtitle={stage === 'otp' ? `Enter the one-time code sent to ${email || 'your email'} to finish signing in.` : 'Sign in to manage your servers, invoices and support tickets.'}
+      title={stage === 'otp' ? 'Check your email' : mode === 'admin' ? 'Administrator sign in' : 'Welcome back'}
+      subtitle={stage === 'otp' ? `Enter the one-time code sent to ${email || 'your email'} to finish signing in.` : mode === 'admin' ? 'Staff accounts only. Sign-in history and failed attempts are recorded.' : 'Sign in to manage your servers, invoices and support tickets.'}
       footer={
-        <>
-          New to Swappy?{' '}
-          <Link href={`/register${target ? `?next=${encodeURIComponent(target)}` : ''}`} className="font-bold text-brand underline-offset-2 hover:underline">
-            Create an account
-          </Link>
-        </>
+        mode === 'admin' ? (
+          <>
+            Customer account?{' '}
+            <Link href="/login" className="font-bold text-brand underline-offset-2 hover:underline">
+              Use the customer sign-in
+            </Link>
+          </>
+        ) : (
+          <>
+            New to Swappy?{' '}
+            <Link href={`/register${target ? `?next=${encodeURIComponent(target)}` : ''}`} className="font-bold text-brand underline-offset-2 hover:underline">
+              Create an account
+            </Link>
+          </>
+        )
       }
     >
       <form onSubmit={submit} className="space-y-4">
@@ -263,7 +272,7 @@ export function LoginForm({ next }: { next?: string | null }) {
             <Field
               label="Password"
               htmlFor="login-password"
-              hint={<Link href="/forgot-password" className="font-semibold text-brand underline-offset-2 hover:underline">Forgot password?</Link>}
+              hint={<Link href={mode === 'admin' ? '/forgot-password?staff=1' : '/forgot-password'} className="font-semibold text-brand underline-offset-2 hover:underline">Forgot password?</Link>}
             >
               <PasswordInput id="login-password" value={password} onChange={setPassword} autoComplete="current-password" disabled={busy} />
             </Field>
@@ -317,7 +326,7 @@ export function LoginForm({ next }: { next?: string | null }) {
         </Button>
       </form>
       <p className="mt-5 flex items-center justify-center gap-1.5 text-[11px] text-muted">
-        <KeyRound className="h-3.5 w-3.5 text-brand" /> Email OTP step-up protects every sign-in. Sessions use HTTP-only cookies.
+        <KeyRound className="h-3.5 w-3.5 text-brand" /> {mode === 'admin' ? 'Administrator access requires a verified email step and optional authenticator 2FA. Sessions use HTTP-only cookies.' : 'Email OTP step-up protects every sign-in. Sessions use HTTP-only cookies.'}
       </p>
     </AuthCard>
   );

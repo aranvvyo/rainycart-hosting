@@ -17,7 +17,7 @@ import {
   PterodactylError,
 } from '@/lib/provisioning/pterodactyl';
 import { setFamGatewayConfig, setNowPaymentsConfig, setSetting, getFamGatewayConfig, getNowPaymentsConfig } from '@/lib/settings';
-import { adminAdjustWallet, processWithdrawal, postWalletMovement, usdToMinor, WalletError } from '@/lib/wallet';
+import { adminAdjustWallet, processWithdrawal, postWalletMovement, serializeWithdrawal, usdToMinor, WalletError } from '@/lib/wallet';
 import { reconcileFamPayments, retryFailedWebhooks } from '@/lib/payments/service';
 import { retryJob, runJobs } from '@/lib/jobs';
 import { DIAGNOSTIC_TARGETS, runDiagnostics } from '@/lib/diagnostics';
@@ -25,10 +25,14 @@ import { invalidateCatalogCache } from '@/lib/catalog';
 import { assertSafeOutboundUrl } from '@/lib/ssrf';
 import { enqueueEmail } from '@/lib/email-queue';
 import { refundEmail, walletEmail } from '@/lib/email-templates';
+import { processRefundRequest, RefundError } from '@/lib/refunds';
+import { AdminTeamError, createAdminInvite } from '@/lib/admin-team';
+import { parseTicketAttachment } from '@/lib/ticket-files';
 
 export const dynamic = 'force-dynamic';
 
 const PERMISSION_FOR: Record<string, PermissionKey> = {
+  admins: 'admins.manage', refunds: 'orders.manage', health: 'logs.view',
   products: 'products.manage', configurations: 'products.manage', addons: 'products.manage',
   orders: 'orders.manage', services: 'orders.manage',
   wallets: 'wallets.manage', customers: 'customers.manage',
@@ -56,6 +60,26 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ pa
   if (denied) return denied;
 
   switch (path[0]) {
+    case 'admins': {
+      const [staff, invites, roles, loginEvents] = await Promise.all([
+        prisma.user.findMany({ where: { role: { isStaff: true } }, orderBy: { createdAt: 'asc' }, select: { id: true, name: true, email: true, status: true, twoFactorEnabled: true, lastLoginAt: true, createdAt: true, role: { select: { id: true, key: true, name: true } }, _count: { select: { sessions: true } } } }),
+        prisma.adminInvite.findMany({ orderBy: { createdAt: 'desc' }, take: 50, include: { role: { select: { key: true, name: true } }, invitedBy: { select: { name: true, email: true } } } }),
+        prisma.role.findMany({ where: { isStaff: true }, orderBy: { name: 'asc' }, select: { id: true, key: true, name: true, description: true } }),
+        prisma.loginEvent.findMany({ where: { actor: 'ADMIN' }, orderBy: { createdAt: 'desc' }, take: 60, select: { id: true, email: true, success: true, reason: true, ip: true, createdAt: true, user: { select: { name: true } } } }),
+      ]);
+      return ok({ staff, invites, roles, loginEvents });
+    }
+    case 'refunds': {
+      const url = new URL(_request.url);
+      const status = url.searchParams.get('status');
+      const rows = await prisma.refundRequest.findMany({
+        where: status ? { status: status as never } : {},
+        orderBy: { createdAt: 'desc' },
+        take: 150,
+        include: { user: { select: { id: true, name: true, email: true } }, order: { select: { id: true, orderNumber: true, status: true, baseTotalUsd: true, currency: true } }, processedBy: { select: { name: true, email: true } } },
+      });
+      return ok(rows.map((row) => ({ ...row, amountMinor: row.amountMinor.toString(), amountUsd: Number(row.amountUsd) })));
+    }
     case 'products':
       return ok(await prisma.product.findMany({
         orderBy: { sortOrder: 'asc' },
@@ -69,7 +93,7 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ pa
     case 'suppliers':
       return ok(await prisma.supplier.findMany({
         orderBy: { createdAt: 'asc' },
-        select: { id: true, name: true, slug: true, driver: true, baseUrl: true, notes: true, isActive: true, autoProvision: true, lastTestedAt: true, lastStatus: true, lastError: true, createdAt: true, updatedAt: true, _count: { select: { products: true, services: true } } },
+        select: { id: true, name: true, slug: true, driver: true, baseUrl: true, notes: true, isActive: true, autoProvision: true, lastTestedAt: true, lastStatus: true, lastError: true, priority: true, fallbackSupplierId: true, responseTimeMs: true, successCount: true, errorCount: true, createdAt: true, updatedAt: true, _count: { select: { products: true, services: true } } },
       }));
     case 'pterodactyl': {
       const panels = await prisma.pterodactylPanel.findMany({
@@ -160,7 +184,7 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ pa
     case 'withdrawals': {
       const status = new URL(_request.url).searchParams.get('status');
       const rows = await prisma.walletWithdrawal.findMany({ where: status ? { status: status as never } : {}, orderBy: { createdAt: 'desc' }, take: 200, include: { user: { select: { id: true, name: true, email: true } } } });
-      return ok(rows.map((row) => ({ ...row, amountMinor: row.amountMinor.toString(), payoutDetailsEncrypted: undefined })));
+      return ok(rows.map((row) => ({ ...serializeWithdrawal(row), user: row.user })));
     }
     case 'webhooks':
       return ok(await prisma.webhook.findMany({ orderBy: { createdAt: 'desc' }, take: 100 }));
@@ -235,6 +259,44 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
   const [seg, id, action] = path;
 
   try {
+    /* ------------------------------ Admin team ------------------------------ */
+    if (seg === 'admins' && id === 'invite') {
+      const parsed = z.object({ email: z.string().trim().email().max(200), name: z.string().trim().min(2).max(100), roleKey: z.enum(['SUPER_ADMIN', 'ADMIN', 'SUPPORT', 'BILLING']) }).safeParse(body);
+      if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the invitation form.', 422);
+      try {
+        const result = await createAdminInvite({ ...parsed.data, invitedById: user.id, inviterName: user.name, appUrl: request.nextUrl.origin, ip });
+        return ok(result);
+      } catch (error) {
+        if (error instanceof AdminTeamError) return fail(error.message, error.status);
+        throw error;
+      }
+    }
+    /* -------------------------------- Refunds ------------------------------ */
+    if (seg === 'refunds' && id && (action === 'approve' || action === 'reject')) {
+      const parsed = z.object({
+        amountUsd: z.number().positive().max(1_000_000).optional().nullable(),
+        method: z.enum(['WALLET', 'ORIGINAL']).optional().nullable(),
+        adminNote: z.string().trim().max(500).optional().nullable(),
+      }).safeParse(body ?? {});
+      if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the refund values.', 422);
+      let result;
+      try {
+        result = await processRefundRequest({ refundId: id, action, adminId: user.id, adminEmail: user.email, amountUsd: parsed.data.amountUsd ?? null, method: parsed.data.method ?? null, adminNote: parsed.data.adminNote ?? null });
+      } catch (error) {
+        if (error instanceof RefundError) return fail(error.message, error.status);
+        throw error;
+      }
+      if (action === 'approve') {
+        await notify(result.userId, { title: 'Refund approved', body: `Refund ${result.refundNumber} for order ${result.orderNumber} was approved. $${result.approvedUsd.toFixed(2)} USD was credited to your wallet.`, type: 'SUCCESS', link: '/dashboard/wallet' });
+        if (result.userEmail) {
+          await enqueueEmail({ to: result.userEmail, content: refundEmail({ name: result.userName, orderNumber: result.orderNumber, amount: `$${result.approvedUsd.toFixed(2)} USD` }), idempotencyKey: `refund-request:${id}` });
+        }
+      } else {
+        await notify(result.userId, { title: 'Refund request rejected', body: `Your refund request ${result.refundNumber} for order ${result.orderNumber} was not approved. ${parsed.data.adminNote ?? ''}`.trim(), type: 'WARNING', link: '/dashboard/invoices' });
+      }
+      await audit({ userId: user.id, action: `refund.${action}`, entity: 'RefundRequest', entityId: id, metadata: { approvedUsd: result.approvedUsd, orderNumber: result.orderNumber, full: result.full }, ip });
+      return ok(result);
+    }
     /* ------------------------------- Products ------------------------------ */
     if (seg === 'products' && path.length === 1) {
       const parsed = productSchema.safeParse(body);
@@ -513,18 +575,27 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
     }
     /* -------------------------------- Tickets ------------------------------ */
     if (seg === 'tickets' && id && action === 'reply') {
-      const parsed = z.object({ message: z.string().trim().min(2).max(5000) }).safeParse(body);
+      const parsed = z.object({ message: z.string().trim().min(2).max(5000), isInternal: z.boolean().optional(), attachment: z.unknown().optional() }).safeParse(body);
       if (!parsed.success) return fail('Write a reply before sending.', 422);
       const ticket = await prisma.supportTicket.findUnique({ where: { id } });
       if (!ticket) return fail('Ticket not found.', 404);
-      if (ticket.status === 'CLOSED') return fail('This ticket is closed.', 409);
+      if (ticket.status === 'CLOSED' && !parsed.data.isInternal) return fail('This ticket is closed.', 409);
+      let attachment;
+      try {
+        attachment = parseTicketAttachment(parsed.data.attachment);
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : 'Invalid attachment.', 422);
+      }
+      const internal = Boolean(parsed.data.isInternal);
       await prisma.$transaction([
-        prisma.ticketMessage.create({ data: { ticketId: id, userId: user.id, isStaff: true, body: parsed.data.message } }),
-        prisma.supportTicket.update({ where: { id }, data: { status: 'ANSWERED', assignedToId: ticket.assignedToId ?? user.id } }),
+        prisma.ticketMessage.create({ data: { ticketId: id, userId: user.id, isStaff: true, isInternal: internal, body: parsed.data.message, ...(attachment ? { attachmentName: attachment.name, attachmentMime: attachment.mime, attachmentSize: attachment.size, attachmentData: new Uint8Array(attachment.data) } : {}) } }),
+        prisma.supportTicket.update({ where: { id }, data: internal ? { assignedToId: ticket.assignedToId ?? user.id } : { status: 'ANSWERED', assignedToId: ticket.assignedToId ?? user.id } }),
       ]);
-      await notify(ticket.userId, { title: `Support replied · ${ticket.ticketNumber}`, body: `Your ticket "${ticket.subject}" has a new reply from the Swappy team.`, type: 'INFO', link: `/dashboard/tickets/${ticket.id}` });
-      await audit({ userId: user.id, action: 'ticket.staff_reply', entity: 'SupportTicket', entityId: id, ip });
-      return ok({ replied: true });
+      if (!internal) {
+        await notify(ticket.userId, { title: `Support replied · ${ticket.ticketNumber}`, body: `Your ticket "${ticket.subject}" has a new reply from the Swappy team.`, type: 'INFO', link: `/dashboard/tickets/${ticket.id}` });
+      }
+      await audit({ userId: user.id, action: internal ? 'ticket.internal_note' : 'ticket.staff_reply', entity: 'SupportTicket', entityId: id, metadata: attachment ? { attachment: attachment.name } : undefined, ip });
+      return ok({ replied: true, internal });
     }
     /* ------------------------------ Notifications -------------------------- */
     if (seg === 'notifications' && id === 'broadcast') {
@@ -539,6 +610,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
     return fail('Unknown admin action.', 404);
   } catch (error) {
     if (error instanceof WalletError) return fail(error.message, error.status);
+    if (error instanceof RefundError) return fail(error.message, error.status);
+    if (error instanceof AdminTeamError) return fail(error.message, error.status);
     if (error instanceof ProvisioningError) return fail(error.message, 409);
     if (error instanceof PterodactylError) return fail(error.message, error.status && error.status >= 400 && error.status < 600 ? error.status : 502);
     console.error('[admin:api]', seg, id, action, error);
@@ -567,6 +640,47 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ p
       await invalidateCatalogCache();
       await audit({ userId: user.id, action: 'product.updated', entity: 'Product', entityId: id, ip });
       return ok(product);
+    }
+    if (seg === 'admins' && id === 'invite' && action) {
+      const invite = await prisma.adminInvite.findUnique({ where: { id: action } });
+      if (!invite) return fail('Invitation not found.', 404);
+      if (invite.status !== 'PENDING') return fail('This invitation is not pending.', 409);
+      await prisma.adminInvite.update({ where: { id: invite.id }, data: { status: 'REVOKED' } });
+      await audit({ userId: user.id, action: 'admin.invite_revoked', entity: 'AdminInvite', entityId: invite.id, metadata: { email: invite.email }, ip });
+      return ok({ revoked: true });
+    }
+    if (seg === 'admins' && id) {
+      const parsed = z.object({ status: z.enum(['ACTIVE', 'SUSPENDED']).optional(), roleKey: z.enum(['SUPER_ADMIN', 'ADMIN', 'SUPPORT', 'BILLING']).optional() }).safeParse(body);
+      if (!parsed.success) return fail('Check the administrator values.', 422);
+      if (!parsed.data.status && !parsed.data.roleKey) return fail('Nothing to update.', 422);
+      if (id === user.id) return fail('You cannot change your own administrator access.', 409);
+      const target = await prisma.user.findUnique({ where: { id }, include: { role: true } });
+      if (!target) return fail('Administrator not found.', 404);
+      if (!target.role.isStaff) return fail('This account is not a staff account. Manage customers from Customers.', 409);
+      const data: Record<string, unknown> = {};
+      if (parsed.data.roleKey) {
+        const role = await prisma.role.findUnique({ where: { key: parsed.data.roleKey } });
+        if (!role || !role.isStaff) return fail('That staff role is not available.', 422);
+        if (target.role.key === 'SUPER_ADMIN') {
+          const superCount = await prisma.user.count({ where: { role: { key: 'SUPER_ADMIN' }, status: 'ACTIVE' } });
+          if (superCount <= 1) return fail('At least one active Super Admin must remain.', 409);
+        }
+        data.roleId = role.id;
+      }
+      if (parsed.data.status) {
+        if (parsed.data.status === 'SUSPENDED') {
+          if (target.role.key === 'SUPER_ADMIN') return fail('Super Admin accounts cannot be suspended. Change the role first if needed.', 409);
+        } else if (!parsed.data.roleKey && target.role.key === 'SUPER_ADMIN' && target.status !== 'ACTIVE') {
+          data.status = 'ACTIVE';
+        }
+        data.status = parsed.data.status;
+      }
+      await prisma.$transaction([
+        prisma.user.update({ where: { id }, data: data as never }),
+        ...(parsed.data.status === 'SUSPENDED' ? [prisma.session.deleteMany({ where: { userId: id } })] : []),
+      ]);
+      await audit({ userId: user.id, action: parsed.data.status === 'SUSPENDED' ? 'admin.suspended' : parsed.data.roleKey ? 'admin.role_changed' : 'admin.activated', entity: 'User', entityId: id, metadata: { status: parsed.data.status ?? null, roleKey: parsed.data.roleKey ?? null }, ip });
+      return ok({ updated: true });
     }
     if (seg === 'suppliers' && id) {
       const parsed = supplierSchema.partial().safeParse(body);
@@ -797,11 +911,13 @@ const productSchema = z.object({
   stock: z.number().int().min(0).max(1_000_000).nullable().optional(),
   supportedCycles: z.array(z.enum(['HOURLY', 'DAILY', 'MONTHLY', 'QUARTERLY', 'SEMIANNUAL', 'ANNUAL'])).min(1).max(6).optional(),
   billingDiscounts: z.record(z.number().min(0).max(90)).optional(),
+  resellerPriceUsd: z.number().min(0).max(1_000_000).nullable().optional(),
+  regionalPricing: z.record(z.number().min(0).max(1_000_000)).optional(),
 });
 
 function buildProductData(input: z.infer<typeof productSchema> | Partial<z.infer<typeof productSchema>>) {
   const data: Record<string, unknown> = {};
-  const direct = ['slug', 'name', 'category', 'tagline', 'description', 'basePriceUsd', 'setupFeeUsd', 'fulfillment', 'supplierId', 'supplierProductId', 'supplierCostUsd', 'pterodactylPanelId', 'pterodactylLocationId', 'pterodactylNestId', 'eggId', 'locations', 'operatingSystems', 'features', 'isActive', 'isFeatured', 'sortOrder', 'stock', 'supportedCycles', 'billingDiscounts'] as const;
+  const direct = ['slug', 'name', 'category', 'tagline', 'description', 'basePriceUsd', 'setupFeeUsd', 'fulfillment', 'supplierId', 'supplierProductId', 'supplierCostUsd', 'resellerPriceUsd', 'regionalPricing', 'pterodactylPanelId', 'pterodactylLocationId', 'pterodactylNestId', 'eggId', 'locations', 'operatingSystems', 'features', 'isActive', 'isFeatured', 'sortOrder', 'stock', 'supportedCycles', 'billingDiscounts'] as const;
   for (const key of direct) {
     if (input[key] !== undefined) data[key] = input[key] === '' ? null : input[key];
   }
@@ -818,6 +934,8 @@ const supplierSchema = z.object({
   notes: z.string().trim().max(1000).optional().nullable(),
   isActive: z.boolean().optional(),
   autoProvision: z.boolean().optional(),
+  priority: z.number().int().min(1).max(10000).optional(),
+  fallbackSupplierId: z.string().nullable().optional(),
 });
 
 function buildSupplierData(input: z.infer<typeof supplierSchema> | Partial<z.infer<typeof supplierSchema>>) {
@@ -829,6 +947,8 @@ function buildSupplierData(input: z.infer<typeof supplierSchema> | Partial<z.inf
   if (input.notes !== undefined) data.notes = input.notes || null;
   if (input.isActive !== undefined) data.isActive = input.isActive;
   if (input.autoProvision !== undefined) data.autoProvision = input.autoProvision;
+  if (input.priority !== undefined) data.priority = input.priority;
+  if (input.fallbackSupplierId !== undefined) data.fallbackSupplierId = input.fallbackSupplierId || null;
   if (input.apiKey !== undefined || input.apiSecret !== undefined) {
     data.credentialsEncrypted = input.apiKey || input.apiSecret ? encryptSecret(JSON.stringify({ apiKey: input.apiKey || '', apiSecret: input.apiSecret || '' })) : null;
   }

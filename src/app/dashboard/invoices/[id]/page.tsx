@@ -1,9 +1,10 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import type { Metadata } from 'next';
-import { ArrowLeft, CheckCircle2, Clock, CreditCard } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Clock, CreditCard, Undo2 } from 'lucide-react';
 import { PayOrderPanel } from '@/components/pay-order-panel';
 import { PrintButton } from '@/components/print-button';
+import { RefundRequestButton } from '@/components/refund-request-button';
 import { Badge, StatusBadge } from '@/components/ui';
 import { getViewer } from '@/lib/auth';
 import { CURRENCIES, PAYMENT_STATUS_LABELS, type CurrencyCode } from '@/lib/constants';
@@ -29,13 +30,18 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
   const invoice = await prisma.invoice.findFirst({
     where: { id, userId: viewer.id },
     include: {
-      order: { select: { id: true, orderNumber: true, status: true, items: { select: { productName: true, productSlug: true } } } },
+      order: { select: { id: true, orderNumber: true, status: true, baseTotalUsd: true, items: { select: { productName: true, productSlug: true } } } },
       payments: { orderBy: { createdAt: 'desc' } },
     },
   });
   if (!invoice) notFound();
-  const [fam, now] = await Promise.all([getFamGatewayConfig(), getNowPaymentsConfig()]);
+  const [fam, now, refunds] = await Promise.all([getFamGatewayConfig(), getNowPaymentsConfig(), invoice.order ? prisma.refundRequest.findMany({ where: { orderId: invoice.order.id }, orderBy: { createdAt: 'desc' }, take: 10 }) : Promise.resolve([])]);
   const currency = invoice.currency as CurrencyCode;
+  const refundableStatuses = ['PAID', 'PROVISIONING', 'ACTIVE', 'SUSPENDED', 'EXPIRED', 'PROVISIONING_FAILED'];
+  const canRequestRefund = Boolean(invoice.order && refundableStatuses.includes(invoice.order.status));
+  const approvedRefundUsd = refunds.filter((row) => row.status === 'APPROVED').reduce((sum, row) => sum + Number(row.amountUsd), 0);
+  const remainingRefundUsd = invoice.order ? Math.max(0, Math.round((Number(invoice.order.baseTotalUsd) - approvedRefundUsd) * 100) / 100) : 0;
+  const pendingRefund = refunds.find((row) => row.status === 'PENDING');
   const lineItems = Array.isArray(invoice.lineItems) ? (invoice.lineItems as unknown as LineItem[]) : [];
   const canPay = invoice.status === 'OPEN' || invoice.status === 'OVERDUE';
   const payments = invoice.payments;
@@ -143,6 +149,34 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
           </div>
         )}
       </div>
+
+      {invoice.order && (canRequestRefund || refunds.length > 0) && (
+        <div className="card-base mt-6 overflow-hidden print:hidden">
+          <div className="border-b border-line px-5 py-4 sm:px-6">
+            <h2 className="flex items-center gap-2 font-display text-base font-bold text-ink"><Undo2 className="h-4 w-4 text-brand" /> Refunds</h2>
+            <p className="mt-0.5 text-xs text-muted">Refund requests are reviewed by billing. Approved refunds are credited to your USD wallet through the ledger. Approved so far: {formatMoney(approvedRefundUsd, 'USD')}.</p>
+          </div>
+          <div className="space-y-3 p-5 sm:p-6">
+            {refunds.length > 0 && (
+              <ul className="space-y-2">
+                {refunds.map((row) => (
+                  <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-elevated/30 px-3.5 py-2.5 text-xs">
+                    <div><p className="font-mono font-bold text-ink">{row.refundNumber}</p><p className="mt-0.5 text-[11px] text-muted">Requested {formatDateTime(row.createdAt)} · {row.reason}{row.adminNote ? ` · Admin: ${row.adminNote}` : ''}</p></div>
+                    <div className="flex items-center gap-2"><span className="font-bold text-ink">{formatMoney(Number(row.amountUsd), 'USD')}</span><StatusBadge status={row.status} /></div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {pendingRefund ? (
+              <p className="rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-3 text-xs font-semibold text-warning">Refund request <span className="font-mono">{pendingRefund.refundNumber}</span> is waiting for billing review.</p>
+            ) : canRequestRefund && remainingRefundUsd > 0 ? (
+              <RefundRequestButton orderId={invoice.order.id} maxAmountUsd={remainingRefundUsd} />
+            ) : canRequestRefund ? (
+              <p className="text-xs text-muted">This order has no refundable amount left.</p>
+            ) : null}
+          </div>
+        </div>
+      )}
 
       {payments.length > 0 && (
         <div className="card-base mt-6 overflow-hidden print:mt-8 print:border-0 print:shadow-none">

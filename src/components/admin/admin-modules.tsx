@@ -9,10 +9,10 @@ import { formatDateTime, formatMoney } from '@/lib/format';
 
 /* -------------------------------- Suppliers ------------------------------- */
 
-interface SupplierRow { id: string; name: string; slug: string; driver: string; baseUrl: string | null; notes: string | null; isActive: boolean; autoProvision: boolean; lastTestedAt: string | null; lastStatus: string | null; lastError: string | null; hasCredentials?: boolean }
-const emptySupplier = { name: '', slug: '', driver: 'MANUAL', baseUrl: '', apiKey: '', apiSecret: '', notes: '', isActive: false, autoProvision: false };
+interface SupplierRow { id: string; name: string; slug: string; driver: string; baseUrl: string | null; notes: string | null; isActive: boolean; autoProvision: boolean; lastTestedAt: string | null; lastStatus: string | null; lastError: string | null; priority?: number; fallbackSupplierId?: string | null; responseTimeMs?: number | null; successCount?: number; errorCount?: number; hasCredentials?: boolean }
+const emptySupplier = { name: '', slug: '', driver: 'MANUAL', baseUrl: '', apiKey: '', apiSecret: '', notes: '', isActive: false, autoProvision: false, priority: '100', fallbackSupplierId: '' };
 
-function SupplierForm({ initial, onSubmit, busy, submitLabel }: { initial: typeof emptySupplier; onSubmit: (data: typeof emptySupplier) => Promise<void>; busy: boolean; submitLabel: string }) {
+function SupplierForm({ initial, onSubmit, busy, submitLabel, suppliers }: { initial: typeof emptySupplier; onSubmit: (data: typeof emptySupplier) => Promise<void>; busy: boolean; submitLabel: string; suppliers?: SupplierRow[] }) {
   const [form, setForm] = useState(initial);
   return (
     <form onSubmit={(event) => { event.preventDefault(); void onSubmit(form); }} className="grid gap-3 sm:grid-cols-2">
@@ -22,6 +22,8 @@ function SupplierForm({ initial, onSubmit, busy, submitLabel }: { initial: typeo
       <div><label className="mb-1 block text-[11px] font-bold text-ink">Base URL</label><input className="input-base h-9 text-xs" value={form.baseUrl} onChange={(event) => setForm({ ...form, baseUrl: event.target.value })} placeholder="https://provider.example" /></div>
       <div><label className="mb-1 block text-[11px] font-bold text-ink">API key {initial.apiKey ? '(leave blank to keep)' : ''}</label><input type="password" autoComplete="off" className="input-base h-9 font-mono text-xs" value={form.apiKey} onChange={(event) => setForm({ ...form, apiKey: event.target.value })} placeholder="Stored encrypted (AES-256-GCM)" /></div>
       <div><label className="mb-1 block text-[11px] font-bold text-ink">API secret {initial.apiSecret ? '(leave blank to keep)' : ''}</label><input type="password" autoComplete="off" className="input-base h-9 font-mono text-xs" value={form.apiSecret} onChange={(event) => setForm({ ...form, apiSecret: event.target.value })} placeholder="Stored encrypted" /></div>
+      <div><label className="mb-1 block text-[11px] font-bold text-ink">Priority (lower runs first)</label><input type="number" min={1} max={10000} className="input-base h-9 text-xs" value={form.priority} onChange={(event) => setForm({ ...form, priority: event.target.value })} required /></div>
+      <div><label className="mb-1 block text-[11px] font-bold text-ink">Fallback supplier</label><select className="input-base h-9 text-xs" value={form.fallbackSupplierId} onChange={(event) => setForm({ ...form, fallbackSupplierId: event.target.value })}><option value="">No fallback</option>{(suppliers ?? []).filter((row) => row.slug !== form.slug).map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></div>
       <div className="sm:col-span-2"><label className="mb-1 block text-[11px] font-bold text-ink">Notes</label><input className="input-base h-9 text-xs" value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} placeholder="Contract, panel URL, support contact" /></div>
       <div className="flex flex-wrap items-center gap-5 sm:col-span-2">
         <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-ink"><input type="checkbox" checked={form.isActive} onChange={(event) => setForm({ ...form, isActive: event.target.checked })} className="h-4 w-4 accent-[#64E83D]" /> Enabled</label>
@@ -47,7 +49,7 @@ export function SuppliersAdmin() {
       <div className="card-base p-5 sm:p-6">
         <h2 className="flex items-center gap-2 font-display text-base font-bold text-ink"><Plus className="h-4 w-4 text-brand" /> Add supplier</h2>
         <p className="mt-1 text-xs leading-relaxed text-muted">Supplier credentials are encrypted before storage and never returned to the browser. This build only implements verified API drivers: Datalix API documentation was not supplied, so its products stay on manual fulfilment. Do not paste keys for providers you have not verified.</p>
-        <div className="mt-4"><SupplierForm initial={emptySupplier} busy={busy === 'create'} submitLabel={busy === 'create' ? 'Creating…' : 'Create supplier'} onSubmit={(data) => run('create', async () => { await adminApi('suppliers', 'POST', { ...data, apiKey: data.apiKey || null, apiSecret: data.apiSecret || null, baseUrl: data.baseUrl || null, notes: data.notes || null }); await load(); return 'Supplier created.'; })} /></div>
+        <div className="mt-4"><SupplierForm initial={emptySupplier} suppliers={rows ?? []} busy={busy === 'create'} submitLabel={busy === 'create' ? 'Creating…' : 'Create supplier'} onSubmit={(data) => run('create', async () => { await adminApi('suppliers', 'POST', { ...data, priority: Number(data.priority || 100), fallbackSupplierId: data.fallbackSupplierId || null, apiKey: data.apiKey || null, apiSecret: data.apiSecret || null, baseUrl: data.baseUrl || null, notes: data.notes || null }); await load(); return 'Supplier created.'; })} /></div>
         <Feedback message={feedback} />
       </div>
       {error && <p className="rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-xs font-semibold text-danger">{error}</p>}
@@ -58,6 +60,7 @@ export function SuppliersAdmin() {
               <div className="flex flex-wrap items-center gap-2"><h2 className="font-display text-base font-bold text-ink">{supplier.name}</h2><Badge variant={supplier.isActive ? 'success' : 'neutral'}>{supplier.isActive ? 'Enabled' : 'Disabled'}</Badge><Badge variant="outline">{supplier.driver}</Badge>{supplier.autoProvision && <Badge variant="warning">Auto-provision requested</Badge>}</div>
               <p className="mt-1 text-[11px] text-muted">Slug {supplier.slug}{supplier.baseUrl ? ` · ${supplier.baseUrl}` : ''}{supplier.notes ? ` · ${supplier.notes}` : ''}</p>
               <p className="mt-1 text-[11px] text-muted">Last test: {supplier.lastTestedAt ? formatDateTime(supplier.lastTestedAt) : 'never'} {supplier.lastStatus ? `· ${supplier.lastStatus}` : ''}{supplier.lastError ? ` · ${supplier.lastError}` : ''}</p>
+              <p className="mt-1 text-[11px] text-muted">Priority {supplier.priority ?? 100}{supplier.fallbackSupplierId ? ` · fallback ${rows?.find((row) => row.id === supplier.fallbackSupplierId)?.name ?? 'configured'}` : ''} · {supplier.responseTimeMs !== null && supplier.responseTimeMs !== undefined ? `${supplier.responseTimeMs} ms` : 'no timing yet'} · {supplier.successCount ?? 0} success / {supplier.errorCount ?? 0} error</p>
             </div>
             <div className="flex flex-wrap gap-2">
               <ActionButton size="sm" variant="secondary" busy={busy === `test:${supplier.id}`} onClick={() => run(`test:${supplier.id}`, async () => { const result = await adminApi<{ message: string }>(`suppliers/${supplier.id}/test`, 'POST', {}); await load(); return result.message; })}><Wrench className="h-3.5 w-3.5" /> Test connection</ActionButton>
@@ -67,8 +70,8 @@ export function SuppliersAdmin() {
           </div>
           {editing === supplier.id && (
             <div className="mt-4 border-t border-line pt-4">
-              <SupplierForm initial={{ ...emptySupplier, name: supplier.name, slug: supplier.slug, driver: supplier.driver, baseUrl: supplier.baseUrl ?? '', notes: supplier.notes ?? '', isActive: supplier.isActive, autoProvision: supplier.autoProvision }} busy={busy === `edit:${supplier.id}`} submitLabel="Save supplier" onSubmit={(data) => run(`edit:${supplier.id}`, async () => {
-                const payload: Record<string, unknown> = { name: data.name, slug: data.slug, driver: data.driver, baseUrl: data.baseUrl || null, notes: data.notes || null, isActive: data.isActive, autoProvision: data.autoProvision };
+              <SupplierForm suppliers={rows} initial={{ ...emptySupplier, name: supplier.name, slug: supplier.slug, driver: supplier.driver, baseUrl: supplier.baseUrl ?? '', notes: supplier.notes ?? '', isActive: supplier.isActive, autoProvision: supplier.autoProvision, priority: String(supplier.priority ?? 100), fallbackSupplierId: supplier.fallbackSupplierId ?? '' }} busy={busy === `edit:${supplier.id}`} submitLabel="Save supplier" onSubmit={(data) => run(`edit:${supplier.id}`, async () => {
+                const payload: Record<string, unknown> = { name: data.name, slug: data.slug, driver: data.driver, baseUrl: data.baseUrl || null, notes: data.notes || null, isActive: data.isActive, autoProvision: data.autoProvision, priority: Number(data.priority || 100), fallbackSupplierId: data.fallbackSupplierId || null };
                 if (data.apiKey || data.apiSecret) { payload.apiKey = data.apiKey || null; payload.apiSecret = data.apiSecret || null; }
                 await adminApi(`suppliers/${supplier.id}`, 'PATCH', payload); await load(); setEditing(null); return 'Supplier saved.';
               })} />

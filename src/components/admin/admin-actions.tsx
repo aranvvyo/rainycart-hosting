@@ -211,7 +211,20 @@ export function AdminTicketPanel({
   staff: { id: string; name: string; role: string }[];
 }) {
   const { busy, feedback, run } = useAdminAction();
-  const [form, setForm] = useState({ status, priority, assignedToId: assignedToId ?? '', reply: '' });
+  const [form, setForm] = useState({ status, priority, assignedToId: assignedToId ?? '', reply: '', isInternal: false });
+  const [file, setFile] = useState<File | null>(null);
+
+  const readFile = async (): Promise<{ name: string; mime: string; dataBase64: string } | undefined> => {
+    if (!file) return undefined;
+    if (file.size > 2 * 1024 * 1024) throw new Error('Attachment is too large. Maximum size is 2 MB.');
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('Could not read the selected file.'));
+      reader.readAsDataURL(file);
+    });
+    return { name: file.name, mime: file.type, dataBase64: dataUrl.split(',')[1] ?? '' };
+  };
 
   return (
     <div className="space-y-5">
@@ -262,17 +275,27 @@ export function AdminTicketPanel({
           event.preventDefault();
           if (form.reply.trim().length < 2) return;
           void run('reply', async () => {
-            await adminApi(`tickets/${ticketId}/reply`, 'POST', { message: form.reply.trim() });
-            setForm((current) => ({ ...current, reply: '', status: 'ANSWERED' }));
-            return 'Reply sent. The customer was notified by notification and email where configured.';
+            const attachment = await readFile();
+            const result = await adminApi<{ internal: boolean }>(`tickets/${ticketId}/reply`, 'POST', { message: form.reply.trim(), isInternal: form.isInternal, attachment });
+            setForm((current) => ({ ...current, reply: '', isInternal: false, status: current.isInternal ? current.status : 'ANSWERED' }));
+            setFile(null);
+            return result.internal ? 'Internal note saved. The customer cannot see it.' : 'Reply sent. The customer was notified by notification and email where configured.';
           });
         }}
       >
-        <label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="staff-reply">Reply as support staff</label>
-        <textarea id="staff-reply" className="input-base min-h-[130px] resize-y py-3 text-sm" value={form.reply} onChange={(event) => setForm({ ...form, reply: event.target.value })} placeholder="Write a clear reply for the customer…" maxLength={5000} />
+        <label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="staff-reply">{form.isInternal ? 'Internal note (staff only)' : 'Reply as support staff'}</label>
+        <textarea id="staff-reply" className="input-base min-h-[130px] resize-y py-3 text-sm" value={form.reply} onChange={(event) => setForm({ ...form, reply: event.target.value })} placeholder={form.isInternal ? 'Add an internal note for the team…' : 'Write a clear reply for the customer…'} maxLength={5000} />
+        <div className="mt-3">
+          <label htmlFor="staff-reply-file" className="mb-1.5 block text-xs font-bold text-ink">Attachment (optional, max 2 MB)</label>
+          <input id="staff-reply-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,text/plain,text/csv,application/zip" onChange={(event) => setFile(event.target.files?.[0] ?? null)} className="block w-full cursor-pointer rounded-xl border border-line bg-elevated/40 px-3 py-2 text-xs text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-brand-soft file:px-2.5 file:py-1.5 file:text-xs file:font-bold file:text-brand" />
+        </div>
+        <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs font-bold text-ink">
+          <input type="checkbox" checked={form.isInternal} onChange={(event) => setForm({ ...form, isInternal: event.target.checked })} className="h-4 w-4 accent-[#64E83D]" />
+          Internal note — hidden from the customer and does not notify them
+        </label>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Button type="submit" size="md" disabled={busy !== null || form.reply.trim().length < 2}>{busy === 'reply' ? 'Sending…' : 'Send reply'}</Button>
-          <span className="text-[11px] text-muted">Replying sets the ticket to Answered and assigns it to you if it was unassigned.</span>
+          <span className="text-[11px] text-muted">A customer reply sets the ticket to Answered and assigns it to you if it was unassigned.</span>
         </div>
       </form>
       <Feedback message={feedback} />

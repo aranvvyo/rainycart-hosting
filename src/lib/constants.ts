@@ -86,6 +86,7 @@ export type RoleKey = (typeof ROLE_KEYS)[number];
 
 export const PERMISSION_KEYS = [
   'admin.access',
+  'admins.manage',
   'customers.manage',
   'products.manage',
   'suppliers.manage',

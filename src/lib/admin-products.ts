@@ -29,6 +29,8 @@ function serializeProduct(product: ProductWithRelations): ProductAdminRow {
     fulfillment: product.fulfillment,
     supplierId: product.supplierId,
     supplierCostUsd: product.supplierCostUsd === null ? null : Number(product.supplierCostUsd),
+    resellerPriceUsd: product.resellerPriceUsd === null ? null : Number(product.resellerPriceUsd),
+    regionalPricing: (product.regionalPricing && typeof product.regionalPricing === 'object' && !Array.isArray(product.regionalPricing) ? product.regionalPricing : {}) as Record<string, number>,
     pterodactylPanelId: product.pterodactylPanelId,
     pterodactylLocationId: product.pterodactylLocationId,
     pterodactylNestId: product.pterodactylNestId,
