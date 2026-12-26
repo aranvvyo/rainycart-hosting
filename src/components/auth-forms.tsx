@@ -378,6 +378,11 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
           setError(body?.error || 'Could not create your account. Please try again.');
           return;
         }
+        if (body.data.registered) {
+          // Verification is switched off on the server: no code step. Send the customer to sign in.
+          window.location.href = '/login';
+          return;
+        }
         setStage('otp');
         setOtp('');
         setDevOtp(body.data.devOtp);
@@ -465,7 +470,7 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
   return (
     <AuthCard
       title="Create your account"
-      subtitle="Deploy your first server in minutes. We verify your email with a one-time code before your account becomes active."
+      subtitle="Deploy your first server in minutes."
       footer={
         <>
           Already have an account?{' '}
@@ -498,7 +503,7 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
           <input id="reg-referral" className="input-base uppercase" placeholder="e.g. AARAV10" value={referral} onChange={(event) => setReferral(event.target.value.toUpperCase())} maxLength={40} disabled={busy} />
         </Field>
         <Button type="submit" size="lg" className="w-full" disabled={busy}>
-          {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Sending code…</> : <><UserPlus className="h-4 w-4" /> Send verification code</>}
+          {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Creating account…</> : <><UserPlus className="h-4 w-4" /> Create account</>}
         </Button>
         <p className="text-center text-[11px] leading-relaxed text-muted">
           By creating an account you agree to our <Link href="/legal/terms" className="underline underline-offset-2 hover:text-ink">Terms</Link> and{' '}

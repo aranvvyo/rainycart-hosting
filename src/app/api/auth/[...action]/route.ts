@@ -18,6 +18,7 @@ import { canRevealDevToken, sendEmail } from '@/lib/email';
 import { newLoginEmail, passwordChangedEmail, passwordResetEmail, welcomeEmail } from '@/lib/email-templates';
 import { enqueueEmail } from '@/lib/email-queue';
 import { createOtpChallenge, otpConfig, verifyOtpChallenge, type OtpPurpose } from '@/lib/otp';
+import { signupEmailVerificationEnabled } from '@/lib/signup-verification';
 import { CURRENCY_CODES } from '@/lib/constants';
 import { generateTotpSecret, otpauthUrl, totpCode, verifyTotp } from '@/lib/totp';
 import { notify } from '@/lib/notifications';
@@ -83,7 +84,15 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         const passwordError = validatePassword(parsed.data.password);
         if (passwordError) return fail(passwordError, 422);
 
+        // Server-side switch. When verification is off, the client never receives an OTP step.
+        const verificationRequired = signupEmailVerificationEnabled();
+
         const existing = await prisma.user.findUnique({ where: { email: parsed.data.email } });
+        if (existing && !verificationRequired) {
+          // Same response shape as a new sign-up so the form cannot be used to probe for accounts.
+          // No code is issued and no account fields are changed here.
+          return ok({ email: parsed.data.email, registered: true, redirect: '/login' });
+        }
         if (existing) {
           // Do not reveal whether an account exists. Only an unverified pending account with the
           // same password can resume registration; verified accounts must sign in or reset password.
@@ -112,7 +121,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
                 passwordHash,
                 roleId: customerRole.id,
                 currency: (parsed.data.currency as 'USD') ?? 'USD',
-                status: 'PENDING',
+                // Without email verification the account is active but emailVerifiedAt stays null,
+                // so orders, wallet actions and applications remain blocked until verified.
+                status: verificationRequired ? 'PENDING' : 'ACTIVE',
               },
             });
             await tx.wallet.create({ data: { userId: created.id } });
@@ -132,6 +143,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           if (affiliate && affiliate.userId !== user.id) {
             await prisma.referral.create({ data: { affiliateId: affiliate.id, referredUserId: user.id } }).catch(() => null);
           }
+        }
+        if (!verificationRequired) {
+          await audit({ userId: user.id, action: 'auth.register_unverified', entity: 'User', entityId: user.id, ip });
+          // No session is created here and no sign-up code is sent. The customer signs in with their password.
+          return ok({ email: user.email, registered: true, redirect: '/login' });
         }
         const otp = await createOtpChallenge({ email: user.email, userId: user.id, purpose: 'REGISTER', ip });
         await audit({ userId: user.id, action: 'auth.register_pending', entity: 'User', entityId: user.id, ip });
