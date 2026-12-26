@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { redisHealth } from '@/lib/redis';
 import { breakerSnapshot } from '@/lib/resilience';
-import { emailConfigured, emailProviderName } from '@/lib/email';
+import { emailConfigured, emailSenderSummary } from '@/lib/email';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +24,7 @@ export async function GET() {
     .filter(([, value]) => value.open)
     .map(([name]) => name);
   const emailReady = emailConfigured();
+  const emailStatus = emailSenderSummary();
   const status = databaseReachable ? (openBreakers.length > 0 ? 'degraded' : 'healthy') : 'unhealthy';
 
   return NextResponse.json(
@@ -34,7 +35,13 @@ export async function GET() {
       databaseLatencyMs,
       redis,
       openCircuits: openBreakers,
-      email: { provider: emailProviderName(), configured: emailReady },
+      email: {
+        provider: emailStatus.provider,
+        configured: emailReady,
+        senderDomain: emailStatus.senderDomain,
+        sandboxSender: emailStatus.sandboxSender,
+        reason: emailStatus.reason,
+      },
       durationMs: Date.now() - started,
       time: new Date().toISOString(),
     },
