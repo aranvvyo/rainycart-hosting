@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   ArrowRight,
   CheckCircle2,
   Eye,
@@ -86,6 +87,59 @@ function PasswordInput({
   );
 }
 
+function useCooldown(initial = 0) {
+  const [cooldown, setCooldown] = useState(initial);
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = window.setInterval(() => setCooldown((current) => Math.max(0, current - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldown]);
+  return [cooldown, setCooldown] as const;
+}
+
+function OtpField({
+  id,
+  value,
+  onChange,
+  disabled,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Field label="Email verification code" htmlFor={id} hint="Enter the 6-digit code we emailed you. It expires in a few minutes.">
+      <div className="relative">
+        <ShieldCheck className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-brand" />
+        <input
+          id={id}
+          inputMode="numeric"
+          pattern="[0-9]*"
+          maxLength={6}
+          className="input-base pl-10 text-center font-mono text-xl tracking-[0.45em]"
+          placeholder="000000"
+          value={value}
+          onChange={(event) => onChange(event.target.value.replace(/[^\d]/g, '').slice(0, 6))}
+          autoComplete="one-time-code"
+          required
+          disabled={disabled}
+        />
+      </div>
+    </Field>
+  );
+}
+
+function DevOtp({ code }: { code?: string }) {
+  if (!code) return null;
+  return (
+    <Alert type="info">
+      <p className="font-bold">Development mode: email delivery is not configured.</p>
+      <p className="mt-1">Use this one-time code: <span className="font-mono text-base font-extrabold tracking-widest text-ink">{code}</span></p>
+    </Alert>
+  );
+}
+
 function safeNext(next?: string | null): string | null {
   if (!next) return null;
   if (!next.startsWith('/') || next.startsWith('//')) return null;
@@ -98,26 +152,69 @@ export function LoginForm({ next }: { next?: string | null }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [token, setToken] = useState('');
+  const [otp, setOtp] = useState('');
   const [requires2FA, setRequires2FA] = useState(false);
+  const [stage, setStage] = useState<'password' | 'otp'>('password');
+  const [devOtp, setDevOtp] = useState<string | undefined>();
+  const [info, setInfo] = useState<string | null>(null);
+  const [cooldown, setCooldown] = useCooldown(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const target = safeNext(next);
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (busy) return;
+  const requestOtp = async (mode: 'login' | 'resend') => {
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch('/api/auth/login', {
+      const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/resend-otp';
+      const payload = mode === 'login' ? { email, password, token: token || undefined } : { email, purpose: 'LOGIN' };
+      const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, token: token || undefined }),
+        body: JSON.stringify(payload),
       });
       const body = await response.json().catch(() => null);
       if (!response.ok || !body?.ok) {
         if (body?.requires2FA) setRequires2FA(true);
         setError(body?.error || 'Sign in failed. Please try again.');
+        return;
+      }
+      if (body.data.otpRequired) {
+        setStage('otp');
+        setOtp('');
+        setDevOtp(body.data.devOtp);
+        setCooldown(Number(body.data.retryAfterSeconds ?? 0));
+        setInfo(
+          body.data.cooldown && mode === 'resend'
+            ? `Please wait ${body.data.retryAfterSeconds ?? 60}s before requesting another code.`
+            : `We sent a 6-digit sign-in code to ${email}.`
+        );
+      }
+    } catch {
+      setError('Could not reach the server. Check your connection and try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    if (stage === 'password') {
+      await requestOtp('login');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch('/api/auth/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, code: otp, purpose: 'LOGIN' }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok || !body?.ok) {
+        setError(body?.error || 'That code is not valid. Try again.');
         return;
       }
       window.location.href = target || body.data.redirect || '/dashboard';
@@ -130,8 +227,8 @@ export function LoginForm({ next }: { next?: string | null }) {
 
   return (
     <AuthCard
-      title="Welcome back"
-      subtitle="Sign in to manage your servers, invoices and support tickets."
+      title={stage === 'otp' ? 'Check your email' : 'Welcome back'}
+      subtitle={stage === 'otp' ? `Enter the one-time code sent to ${email || 'your email'} to finish signing in.` : 'Sign in to manage your servers, invoices and support tickets.'}
       footer={
         <>
           New to Swappy?{' '}
@@ -143,55 +240,84 @@ export function LoginForm({ next }: { next?: string | null }) {
     >
       <form onSubmit={submit} className="space-y-4">
         {error && <Alert>{error}</Alert>}
-        <Field label="Email address" htmlFor="login-email">
-          <div className="relative">
-            <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-            <input
-              id="login-email"
-              type="email"
-              className="input-base pl-10"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              autoComplete="email"
-              required
-              disabled={busy}
-            />
-          </div>
-        </Field>
-        <Field
-          label="Password"
-          htmlFor="login-password"
-          hint={!requires2FA ? <Link href="/forgot-password" className="font-semibold text-brand underline-offset-2 hover:underline">Forgot password?</Link> : undefined}
-        >
-          <PasswordInput id="login-password" value={password} onChange={setPassword} autoComplete="current-password" disabled={busy} />
-        </Field>
-        {requires2FA && (
-          <Field label="Authenticator code" htmlFor="login-token" hint="Enter the 6-digit code from your authenticator app.">
-            <div className="relative">
-              <ShieldCheck className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-brand" />
-              <input
-                id="login-token"
-                inputMode="numeric"
-                pattern="[0-9 ]*"
-                maxLength={7}
-                className="input-base pl-10 font-mono text-base tracking-[0.3em]"
-                placeholder="000000"
-                value={token}
-                onChange={(event) => setToken(event.target.value.replace(/[^\d]/g, '').slice(0, 6))}
-                autoComplete="one-time-code"
-                required
-                disabled={busy}
-              />
+        {stage === 'otp' && info && !error && <Alert type="info">{info}</Alert>}
+        {stage === 'otp' && <DevOtp code={devOtp} />}
+        {stage === 'password' ? (
+          <>
+            <Field label="Email address" htmlFor="login-email">
+              <div className="relative">
+                <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+                <input
+                  id="login-email"
+                  type="email"
+                  className="input-base pl-10"
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  autoComplete="email"
+                  required
+                  disabled={busy}
+                />
+              </div>
+            </Field>
+            <Field
+              label="Password"
+              htmlFor="login-password"
+              hint={<Link href="/forgot-password" className="font-semibold text-brand underline-offset-2 hover:underline">Forgot password?</Link>}
+            >
+              <PasswordInput id="login-password" value={password} onChange={setPassword} autoComplete="current-password" disabled={busy} />
+            </Field>
+            {requires2FA && (
+              <Field label="Authenticator code" htmlFor="login-token" hint="Enter the 6-digit code from your authenticator app.">
+                <div className="relative">
+                  <ShieldCheck className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-brand" />
+                  <input
+                    id="login-token"
+                    inputMode="numeric"
+                    pattern="[0-9 ]*"
+                    maxLength={7}
+                    className="input-base pl-10 font-mono text-base tracking-[0.3em]"
+                    placeholder="000000"
+                    value={token}
+                    onChange={(event) => setToken(event.target.value.replace(/[^\d]/g, '').slice(0, 6))}
+                    autoComplete="one-time-code"
+                    required
+                    disabled={busy}
+                  />
+                </div>
+              </Field>
+            )}
+          </>
+        ) : (
+          <>
+            <OtpField id="login-otp" value={otp} onChange={setOtp} disabled={busy} />
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <button type="button" onClick={() => { setStage('password'); setError(null); setInfo(null); setDevOtp(undefined); }} className="inline-flex items-center gap-1 font-semibold text-muted transition hover:text-ink">
+                <ArrowLeft className="h-3.5 w-3.5" /> Use another email
+              </button>
+              <button
+                type="button"
+                disabled={busy || cooldown > 0}
+                onClick={() => void requestOtp('resend')}
+                className="font-semibold text-brand underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:text-muted disabled:no-underline"
+              >
+                {cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
+              </button>
             </div>
-          </Field>
+          </>
         )}
-        <Button type="submit" size="lg" className="w-full" disabled={busy}>
-          {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Signing in…</> : <>{requires2FA ? 'Verify and sign in' : 'Sign in'} <ArrowRight className="h-4 w-4" /></>}
+        <Button type="submit" size="lg" className="w-full" disabled={busy || (stage === 'otp' && otp.length !== 6)}>
+          {busy ? (
+            <><Loader2 className="h-4 w-4 animate-spin" /> {stage === 'otp' ? 'Verifying…' : 'Checking…'}</>
+          ) : stage === 'otp' ? (
+            <>Verify and sign in <ArrowRight className="h-4 w-4" /></>
+          ) : (
+            <>{requires2FA ? 'Continue with authenticator code' : 'Continue'} <ArrowRight className="h-4 w-4" /></>
+          )}
         </Button>
       </form>
       <p className="mt-5 flex items-center justify-center gap-1.5 text-[11px] text-muted">
-        <KeyRound className="h-3.5 w-3.5 text-brand" /> Sessions are protected with HTTP-only cookies.
+        <KeyRound className="h-3.5 w-3.5 text-brand" /> Email OTP step-up protects every sign-in. Sessions use HTTP-only cookies.
       </p>
     </AuthCard>
   );
@@ -206,9 +332,13 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [referral, setReferral] = useState(referralCode ?? '');
+  const [otp, setOtp] = useState('');
+  const [stage, setStage] = useState<'form' | 'otp'>('form');
+  const [devOtp, setDevOtp] = useState<string | undefined>();
+  const [info, setInfo] = useState<string | null>(null);
+  const [cooldown, setCooldown] = useCooldown(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [registered, setRegistered] = useState<{ devUrl?: string } | null>(null);
   const target = safeNext(next);
 
   const strength = [
@@ -222,23 +352,41 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
     event.preventDefault();
     if (busy) return;
     setError(null);
-    if (password !== confirm) {
+    if (stage === 'form' && password !== confirm) {
       setError('The two passwords do not match.');
       return;
     }
     setBusy(true);
     try {
-      const response = await fetch('/api/auth/register', {
+      if (stage === 'form') {
+        const response = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, email, password, currency, referralCode: referral.trim() || undefined }),
+        });
+        const body = await response.json().catch(() => null);
+        if (!response.ok || !body?.ok) {
+          setError(body?.error || 'Could not create your account. Please try again.');
+          return;
+        }
+        setStage('otp');
+        setOtp('');
+        setDevOtp(body.data.devOtp);
+        setCooldown(Number(body.data.retryAfterSeconds ?? 0));
+        setInfo(`We sent a 6-digit verification code to ${email}.`);
+        return;
+      }
+      const response = await fetch('/api/auth/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email, password, currency, referralCode: referral.trim() || undefined }),
+        body: JSON.stringify({ email, code: otp, purpose: 'REGISTER' }),
       });
       const body = await response.json().catch(() => null);
       if (!response.ok || !body?.ok) {
-        setError(body?.error || 'Could not create your account. Please try again.');
+        setError(body?.error || 'That code is not valid. Try again.');
         return;
       }
-      setRegistered({ devUrl: body.data.devVerificationUrl });
+      window.location.href = target || body.data.redirect || '/dashboard';
     } catch {
       setError('Could not reach the server. Check your connection and try again.');
     } finally {
@@ -246,23 +394,61 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
     }
   };
 
-  if (registered) {
+  const resend = async () => {
+    if (busy || cooldown > 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch('/api/auth/resend-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, purpose: 'REGISTER' }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok || !body?.ok) {
+        setError(body?.error || 'Could not resend the code.');
+        return;
+      }
+      setDevOtp(body.data.devOtp);
+      setCooldown(Number(body.data.retryAfterSeconds ?? 0));
+      setInfo(body.data.cooldown ? `Please wait ${body.data.retryAfterSeconds ?? 60}s before requesting another code.` : `A new code was sent to ${email}.`);
+    } catch {
+      setError('Could not reach the server. Try again shortly.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (stage === 'otp') {
     return (
-      <AuthCard title="Account created" subtitle="One last step: confirm your email address so you can place orders.">
-        <div className="space-y-4">
-          {registered.devUrl ? (
-            <Alert type="info">
-              <p className="font-bold">Development mode: email delivery is not configured.</p>
-              <p className="mt-1">Use this one-time link to verify your email:</p>
-              <a href={registered.devUrl} className="mt-2 inline-block break-all font-semibold text-brand underline">Verify my email</a>
-            </Alert>
-          ) : (
-            <Alert type="success">We sent a verification link to <strong>{email}</strong>. Open it to verify your account.</Alert>
-          )}
-          <Button onClick={() => (window.location.href = target || '/dashboard')} size="lg" className="w-full">
-            Continue to dashboard <ArrowRight className="h-4 w-4" />
+      <AuthCard
+        title="Verify your email"
+        subtitle={`Enter the 6-digit code sent to ${email} to activate your Swappy account.`}
+        footer={
+          <button type="button" onClick={() => { setStage('form'); setError(null); setDevOtp(undefined); }} className="inline-flex items-center gap-1 font-bold text-brand underline-offset-2 hover:underline">
+            <ArrowLeft className="h-3.5 w-3.5" /> Change details
+          </button>
+        }
+      >
+        <form onSubmit={submit} className="space-y-4">
+          {error && <Alert>{error}</Alert>}
+          {info && !error && <Alert type="info">{info}</Alert>}
+          <DevOtp code={devOtp} />
+          <OtpField id="reg-otp" value={otp} onChange={setOtp} disabled={busy} />
+          <Button type="submit" size="lg" className="w-full" disabled={busy || otp.length !== 6}>
+            {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Verifying…</> : <>Verify email and create account <ArrowRight className="h-4 w-4" /></>}
           </Button>
-        </div>
+          <div className="text-center text-xs">
+            <button
+              type="button"
+              disabled={busy || cooldown > 0}
+              onClick={() => void resend()}
+              className="font-semibold text-brand underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:text-muted disabled:no-underline"
+            >
+              {cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
+            </button>
+          </div>
+        </form>
       </AuthCard>
     );
   }
@@ -270,7 +456,7 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
   return (
     <AuthCard
       title="Create your account"
-      subtitle="Deploy your first server in minutes. No credit card needed to browse."
+      subtitle="Deploy your first server in minutes. We verify your email with a one-time code before your account becomes active."
       footer={
         <>
           Already have an account?{' '}
@@ -303,7 +489,7 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
           <input id="reg-referral" className="input-base uppercase" placeholder="e.g. AARAV10" value={referral} onChange={(event) => setReferral(event.target.value.toUpperCase())} maxLength={40} disabled={busy} />
         </Field>
         <Button type="submit" size="lg" className="w-full" disabled={busy}>
-          {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Creating account…</> : <><UserPlus className="h-4 w-4" /> Create account</>}
+          {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Sending code…</> : <><UserPlus className="h-4 w-4" /> Send verification code</>}
         </Button>
         <p className="text-center text-[11px] leading-relaxed text-muted">
           By creating an account you agree to our <Link href="/legal/terms" className="underline underline-offset-2 hover:text-ink">Terms</Link> and{' '}
@@ -485,7 +671,7 @@ export function VerifyForm({ token }: { token?: string | null }) {
   return (
     <AuthCard
       title={state === 'done' ? 'Email verified' : state === 'error' ? 'Verification problem' : 'Verifying your email'}
-      subtitle={state === 'done' ? 'Your email address is confirmed. You can now place orders and receive notifications.' : state === 'working' ? 'This only takes a moment.' : 'You can request a new verification link from your profile.'}
+      subtitle={state === 'done' ? 'Your email address is confirmed. You can now place orders and receive notifications.' : state === 'working' ? 'This only takes a moment.' : 'Sign in to request a new one-time code from your profile.'}
     >
       {state === 'working' && (
         <div className="flex items-center gap-3 rounded-xl border border-line bg-elevated/50 px-4 py-4 text-sm text-muted">

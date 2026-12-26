@@ -7,20 +7,25 @@ import type { CurrencyCode } from '@/lib/constants';
 import { formatDate, formatMoney, titleCase } from '@/lib/format';
 import { prisma } from '@/lib/prisma';
 import { cn } from '@/lib/utils';
+import { parsePageParams } from '@/lib/pagination';
+import { Pagination } from '@/components/pagination';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Admin Invoices' };
 
 const FILTERS = ['ALL', 'OPEN', 'PAID', 'OVERDUE', 'VOID', 'REFUNDED'];
 
-export default async function AdminInvoicesPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
+export default async function AdminInvoicesPage({ searchParams }: { searchParams: Promise<{ status?: string; page?: string; limit?: string }> }) {
   const viewer = await requireAdminPage();
   if (!canViewSection(viewer, 'invoices')) return <div className="card-base"><EmptyState icon={FileText} title="No access" description="Your role does not include invoices.manage." /></div>;
-  const { status } = await searchParams;
+  const { status, page: pageParam, limit: limitParam } = await searchParams;
   const filter = status && FILTERS.includes(status) ? status : 'ALL';
-  const [invoices, counts] = await Promise.all([
-    prisma.invoice.findMany({ where: filter !== 'ALL' ? { status: filter as 'OPEN' } : {}, orderBy: { issuedAt: 'desc' }, take: 120, include: { user: { select: { id: true, name: true, email: true } }, order: { select: { id: true, orderNumber: true, status: true } } } }),
+  const where = filter !== 'ALL' ? { status: filter as 'OPEN' } : {};
+  const { page, limit, skip, totalPages } = parsePageParams({ page: pageParam, limit: limitParam }, { defaultLimit: 25 });
+  const [invoices, counts, total] = await Promise.all([
+    prisma.invoice.findMany({ where, orderBy: { issuedAt: 'desc' }, skip, take: limit, include: { user: { select: { id: true, name: true, email: true } }, order: { select: { id: true, orderNumber: true, status: true } } } }),
     prisma.invoice.groupBy({ by: ['status'], _count: { _all: true } }),
+    prisma.invoice.count({ where }),
   ]);
   const countMap = Object.fromEntries(counts.map((row) => [row.status, row._count._all]));
   return (
@@ -52,6 +57,7 @@ export default async function AdminInvoicesPage({ searchParams }: { searchParams
           </div>
         </div>
       )}
+      <Pagination page={page} pages={totalPages(total)} basePath="/admin/invoices" params={{ status: filter === 'ALL' ? undefined : filter }} />
     </div>
   );
 }

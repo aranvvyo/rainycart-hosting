@@ -11,7 +11,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   const user = await getCurrentUser();
   if (!user) return fail('Sign in to continue.', 401);
   const { id } = await context.params;
-  const limited = rateLimit(`order-status:${user.id}:${id}`, 30, 60 * 1000);
+  const limited = await rateLimit(`order-status:${user.id}:${id}`, 30, 60 * 1000);
   if (!limited.allowed) return tooMany(limited.retryAfter);
 
   const order = await prisma.order.findUnique({ where: { id }, select: { id: true, userId: true, status: true } });

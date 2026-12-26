@@ -2,7 +2,7 @@
   "name": "swappy-hosting",
   "version": "1.0.0",
   "private": true,
-  "description": "Swappy Hosting \u2014 premium VPS, RDP and game server hosting platform",
+  "description": "Swappy Hosting — premium VPS, RDP and game server hosting platform",
   "scripts": {
     "dev": "next dev -H 0.0.0.0 -p 3000",
     "build": "prisma generate && next build",
@@ -16,13 +16,17 @@
     "worker": "NODE_OPTIONS=--conditions=react-server tsx scripts/worker.ts",
     "db:dev": "tsx scripts/dev-db.ts",
     "test": "NODE_OPTIONS=--conditions=react-server tsx --test tests/*.test.ts",
-    "test:backend": "NODE_OPTIONS=--conditions=react-server tsx --test tests/backend.test.ts"
+    "test:backend": "NODE_OPTIONS=--conditions=react-server tsx --test tests/backend.test.ts",
+    "backup": "node scripts/backup-db.mjs",
+    "loadtest": "node scripts/loadtest.mjs"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
+    "@node-rs/argon2": "^2.2.2",
     "@prisma/client": "^6.19.0",
+    "@vercel/otel": "^2.3.0",
     "animejs": "^4.2.2",
     "bcryptjs": "^3.0.2",
     "class-variance-authority": "^0.7.1",

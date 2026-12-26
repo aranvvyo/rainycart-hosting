@@ -3,6 +3,7 @@ import { ok, fail } from '@/lib/http';
 import { prisma } from '@/lib/prisma';
 import { authenticateResellerRequest, logResellerRequest } from '@/lib/reseller';
 import { roundMoney } from '@/lib/format';
+import { cacheRemember } from '@/lib/redis';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,15 +14,15 @@ export async function GET(request: NextRequest) {
   const { reseller, apiKey } = auth.context;
   const discount = Number(reseller.wholesaleDiscountPercent);
   const factor = 1 - discount / 100;
-  const products = await prisma.product.findMany({
-    where: { isActive: true },
-    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-    include: { configurations: { orderBy: { sortOrder: 'asc' } }, addons: { where: { isActive: true }, orderBy: { sortOrder: 'asc' } } },
-  });
-  const data = {
-    reseller: { companyName: reseller.companyName, wholesaleDiscountPercent: discount, customMarginPercent: reseller.customMarginPercent === null ? null : Number(reseller.customMarginPercent), walletBalanceUsd: Number(reseller.walletBalanceUsd), monthlyOrderLimit: reseller.monthlyOrderLimit, rateLimitPerMinute: reseller.rateLimitPerMinute },
-    currency: 'USD',
-    products: products.map((product) => {
+
+  // Reseller product pricing only depends on the active catalog and the reseller's discount tier.
+  const products = await cacheRemember('catalog', `reseller-products:${discount}`, 60, async () => {
+    const rows = await prisma.product.findMany({
+      where: { isActive: true },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      include: { configurations: { orderBy: { sortOrder: 'asc' } }, addons: { where: { isActive: true }, orderBy: { sortOrder: 'asc' } } },
+    });
+    return rows.map((product) => {
       const needsConfig = product.configurations.length === 0;
       const pterodactylReady = product.fulfillment !== 'PTERODACTYL' || Boolean(product.pterodactylPanelId && product.pterodactylLocationId && product.pterodactylNestId && product.eggId);
       const supplierReady = product.fulfillment !== 'SUPPLIER';
@@ -42,7 +43,13 @@ export async function GET(request: NextRequest) {
         }),
         addons: product.addons.map((addon) => ({ id: addon.id, name: addon.name, description: addon.description, retailMonthlyUsd: Number(addon.priceUsd), wholesaleMonthlyUsd: roundMoney(Number(addon.priceUsd) * factor) })),
       };
-    }),
+    });
+  });
+
+  const data = {
+    reseller: { companyName: reseller.companyName, wholesaleDiscountPercent: discount, customMarginPercent: reseller.customMarginPercent === null ? null : Number(reseller.customMarginPercent), walletBalanceUsd: Number(reseller.walletBalanceUsd), monthlyOrderLimit: reseller.monthlyOrderLimit, rateLimitPerMinute: reseller.rateLimitPerMinute },
+    currency: 'USD',
+    products,
   };
   await logResellerRequest(request, 200, true, reseller.id, null, started, { apiKeyId: apiKey.id, resellerId: reseller.id });
   return ok(data);

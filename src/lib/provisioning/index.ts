@@ -9,6 +9,8 @@ import {
   PterodactylError,
 } from './pterodactyl';
 import { getSupplierAdapter } from './adapters';
+import { enqueueEmail } from '../email-queue';
+import { serverCredentialsEmail, serviceActivatedEmail } from '../email-templates';
 
 export class ProvisioningError extends Error {
   retryable: boolean;
@@ -156,7 +158,7 @@ export async function activateManualService(input: {
 }) {
   const service = await prisma.hostingService.findUnique({
     where: { id: input.serviceId },
-    include: { order: true, pterodactylMapping: true },
+    include: { order: true, pterodactylMapping: true, user: { select: { email: true, name: true } } },
   });
   if (!service) throw new ProvisioningError('Service not found.', false);
   if (service.status === 'ACTIVE') return service;
@@ -196,6 +198,13 @@ export async function activateManualService(input: {
     type: 'SUCCESS',
     link: `/dashboard/services/${service.id}`,
   });
+  if (service.user?.email) {
+    const link = `dashboard/services/${service.id}`;
+    await enqueueEmail({ to: service.user.email, content: serviceActivatedEmail({ name: service.user.name, serviceName: service.name, link }), idempotencyKey: `service-activated:${service.id}` });
+    if (input.username || input.password) {
+      await enqueueEmail({ to: service.user.email, content: serverCredentialsEmail({ name: service.user.name, serviceName: service.name, link }), idempotencyKey: `service-credentials:${service.id}` });
+    }
+  }
   void config;
   return updated;
 }

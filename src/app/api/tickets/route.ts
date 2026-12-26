@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return fail('Sign in to open a ticket.', 401);
   if (!verifyCsrf(request)) return fail('Cross-site request blocked.', 403);
-  const limited = rateLimit(`ticket-create:${user.id}`, 8, 15 * 60 * 1000);
+  const limited = await rateLimit(`ticket-create:${user.id}`, 8, 15 * 60 * 1000);
   if (!limited.allowed) return tooMany(limited.retryAfter);
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the ticket form.', 422);

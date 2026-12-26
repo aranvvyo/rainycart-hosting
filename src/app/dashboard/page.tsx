@@ -20,7 +20,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { CategoryIcon } from '@/components/category-icon';
-import { Stagger } from '@/components/motion';
+import { CountUp, Stagger } from '@/components/motion';
 import { ResendVerificationButton } from '@/components/resend-verification';
 import { Badge, ButtonLink, EmptyState, StatusBadge } from '@/components/ui';
 import { getViewer } from '@/lib/auth';
@@ -67,12 +67,12 @@ export default async function DashboardOverviewPage() {
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
   const stats = [
-    { label: 'Active services', value: String(active), sub: `${services.length} total service${services.length === 1 ? '' : 's'}`, icon: Server, href: '/dashboard/services', tone: 'brand' as const },
-    { label: 'Pending services', value: String(pending), sub: pending > 0 ? 'Setup or provisioning in progress' : 'Nothing waiting', icon: ShoppingBag, href: '/dashboard/services', tone: 'info' as const },
-    { label: 'Suspended / expired', value: String(suspended), sub: suspended > 0 ? 'Renew to restore service' : 'All clear', icon: AlertCircle, href: '/dashboard/renewals', tone: suspended > 0 ? ('danger' as const) : ('neutral' as const) },
-    { label: 'Outstanding invoices', value: money(outstandingUsd), sub: `${invoices.length} unpaid invoice${invoices.length === 1 ? '' : 's'}`, icon: FileText, href: '/dashboard/invoices', tone: invoices.length > 0 ? ('warning' as const) : ('neutral' as const) },
-    { label: 'Wallet balance', value: money(walletUsd), sub: 'Held in USD · used for instant payments', icon: Wallet, href: '/dashboard/wallet', tone: 'brand' as const },
-    { label: 'Monthly spending', value: money(spendUsd), sub: `Paid since ${formatDate(monthStart, { day: 'numeric', month: 'short' })}`, icon: CreditCard, href: '/dashboard/transactions', tone: 'neutral' as const },
+    { label: 'Active services', value: String(active), count: active, sub: `${services.length} total service${services.length === 1 ? '' : 's'}`, icon: Server, href: '/dashboard/services', tone: 'brand' as const },
+    { label: 'Pending services', value: String(pending), count: pending, sub: pending > 0 ? 'Setup or provisioning in progress' : 'Nothing waiting', icon: ShoppingBag, href: '/dashboard/services', tone: 'info' as const },
+    { label: 'Suspended / expired', value: String(suspended), count: suspended, sub: suspended > 0 ? 'Renew to restore service' : 'All clear', icon: AlertCircle, href: '/dashboard/renewals', tone: suspended > 0 ? ('danger' as const) : ('neutral' as const) },
+    { label: 'Outstanding invoices', count: undefined, value: money(outstandingUsd), sub: `${invoices.length} unpaid invoice${invoices.length === 1 ? '' : 's'}`, icon: FileText, href: '/dashboard/invoices', tone: invoices.length > 0 ? ('warning' as const) : ('neutral' as const) },
+    { label: 'Wallet balance', count: undefined, value: money(walletUsd), sub: 'Held in USD · used for instant payments', icon: Wallet, href: '/dashboard/wallet', tone: 'brand' as const },
+    { label: 'Monthly spending', count: undefined, value: money(spendUsd), sub: `Paid since ${formatDate(monthStart, { day: 'numeric', month: 'short' })}`, icon: CreditCard, href: '/dashboard/transactions', tone: 'neutral' as const },
   ];
 
   const checklist = [
@@ -125,7 +125,7 @@ export default async function DashboardOverviewPage() {
                 </span>
                 <ArrowUpRight className="h-4 w-4 text-muted/50 transition-all group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-brand" />
               </div>
-              <div className="mt-4 font-display text-[28px] font-extrabold tracking-[-0.04em] text-ink">{stat.value}</div>
+              <div className="mt-4 font-display text-[28px] font-extrabold tracking-[-0.04em] text-ink">{stat.count !== undefined ? <CountUp value={stat.count} /> : stat.value}</div>
               <div className="mt-0.5 text-sm font-bold text-ink/90">{stat.label}</div>
               <div className="mt-1 text-xs text-muted">{stat.sub}</div>
             </Link>

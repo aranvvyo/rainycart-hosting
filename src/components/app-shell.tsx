@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
   Bell,
   ChevronDown,
@@ -72,6 +72,9 @@ export function AppShell({
   const [userMenu, setUserMenu] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
+  const desktopNavRef = useRef<HTMLElement>(null);
+  const mobileNavRef = useRef<HTMLElement>(null);
+  const [indicators, setIndicators] = useState<Record<'desktop' | 'mobile', { top: number; height: number } | null>>({ desktop: null, mobile: null });
 
   useEffect(() => {
     setCollapsed(window.localStorage.getItem('rc_sidebar_collapsed') === '1');
@@ -107,6 +110,23 @@ export function AppShell({
       document.removeEventListener('keydown', onKey);
     };
   }, [userMenu]);
+
+  // Measure the active nav item in each sidebar so one indicator can slide between items.
+  useLayoutEffect(() => {
+    const measure = () => {
+      const read = (ref: RefObject<HTMLElement | null>) => {
+        const active = ref.current?.querySelector<HTMLElement>('[data-active="true"]');
+        return active && active.offsetHeight > 0 ? { top: active.offsetTop, height: active.offsetHeight } : null;
+      };
+      const next = { desktop: read(desktopNavRef), mobile: read(mobileNavRef) };
+      setIndicators((prev) =>
+        prev.desktop?.top === next.desktop?.top && prev.desktop?.height === next.desktop?.height && prev.mobile?.top === next.mobile?.top && prev.mobile?.height === next.mobile?.height ? prev : next
+      );
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [pathname, collapsed, mobileOpen]);
 
   const toggleCollapsed = () => {
     setCollapsed((current) => {
@@ -151,7 +171,12 @@ export function AppShell({
         )}
       </div>
 
-      <nav aria-label="Dashboard navigation" className="no-scrollbar flex-1 overflow-y-auto px-3 py-4">
+      <nav ref={mobile ? mobileNavRef : desktopNavRef} aria-label="Dashboard navigation" className="no-scrollbar relative flex-1 overflow-y-auto px-3 py-4">
+        <span
+          aria-hidden="true"
+          className={cn('pointer-events-none absolute inset-x-3 rounded-xl bg-brand shadow-[0_8px_20px_-12px_rgb(var(--brand)/0.7)] motion-safe:transition-[top,height,opacity] duration-300 ease-out', (mobile ? indicators.mobile : indicators.desktop) ? 'opacity-100' : 'opacity-0')}
+          style={(mobile ? indicators.mobile : indicators.desktop) ? { top: (mobile ? indicators.mobile : indicators.desktop)!.top, height: (mobile ? indicators.mobile : indicators.desktop)!.height } : undefined}
+        />
         {nav.map((group, groupIndex) => (
           <div key={group.title ?? groupIndex} className={cn(groupIndex > 0 && 'mt-5 border-t border-line pt-4')}>
             {group.title && !(collapsed && !mobile) && (
@@ -165,13 +190,14 @@ export function AppShell({
                   <Link
                     key={item.href + item.label}
                     href={item.href}
+                    data-active={active ? 'true' : undefined}
                     title={collapsed && !mobile ? item.label : undefined}
                     onClick={() => mobile && setMobileOpen(false)}
                     className={cn(
-                      'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all duration-200',
+                      'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors duration-200 motion-safe:active:scale-[0.98]',
                       collapsed && !mobile ? 'justify-center px-2' : '',
                       active
-                        ? 'bg-brand text-brand-ink shadow-[0_8px_20px_-12px_rgb(var(--brand)/0.7)]'
+                        ? 'text-brand-ink'
                         : 'text-muted hover:bg-elevated hover:text-ink'
                     )}
                   >
@@ -202,7 +228,7 @@ export function AppShell({
               aria-haspopup="menu"
               aria-expanded={userMenu}
               className={cn(
-                'flex w-full items-center gap-3 rounded-xl border border-line bg-card p-2.5 text-left transition hover:border-brand/40',
+                'flex w-full items-center gap-3 rounded-xl border border-line bg-card p-2.5 text-left transition hover:border-brand/40 motion-safe:active:scale-[0.98]',
                 collapsed && !mobile && 'justify-center'
               )}
             >
@@ -255,7 +281,7 @@ export function AppShell({
       {/* Desktop sidebar */}
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-40 hidden border-r border-line bg-surface/95 backdrop-blur-xl transition-[width] duration-300 lg:block',
+          'fixed inset-y-0 left-0 z-40 hidden border-r border-line bg-surface/95 backdrop-blur-xl transition-[width] duration-300 motion-reduce:transition-none lg:block',
           collapsed ? 'w-[76px]' : 'w-[268px]'
         )}
       >
@@ -265,12 +291,12 @@ export function AppShell({
       {/* Mobile drawer */}
       <div className={cn('fixed inset-0 z-[70] lg:hidden', mobileOpen ? 'pointer-events-auto' : 'pointer-events-none')} aria-hidden={!mobileOpen}>
         <div
-          className={cn('absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity duration-300', mobileOpen ? 'opacity-100' : 'opacity-0')}
+          className={cn('absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity duration-300 motion-reduce:transition-none', mobileOpen ? 'opacity-100' : 'opacity-0')}
           onClick={() => setMobileOpen(false)}
         />
         <aside
           className={cn(
-            'absolute inset-y-0 left-0 w-[290px] max-w-[86vw] border-r border-line bg-surface shadow-2xl transition-transform duration-300 ease-out',
+            'absolute inset-y-0 left-0 w-[290px] max-w-[86vw] border-r border-line bg-surface shadow-2xl transition-transform duration-300 ease-out motion-reduce:transition-none',
             mobileOpen ? 'translate-x-0' : '-translate-x-full'
           )}
         >
@@ -278,7 +304,7 @@ export function AppShell({
         </aside>
       </div>
 
-      <div className={cn('flex min-h-screen flex-col transition-[padding] duration-300', collapsed ? 'lg:pl-[76px]' : 'lg:pl-[268px]')}>
+      <div className={cn('flex min-h-screen flex-col transition-[padding] duration-300 motion-reduce:transition-none', collapsed ? 'lg:pl-[76px]' : 'lg:pl-[268px]')}>
         {/* Topbar */}
         <header className={cn('sticky top-0 z-30 border-b transition-all duration-300', scrolled ? 'border-line bg-bg/85 shadow-[0_8px_30px_-24px_rgba(0,0,0,0.5)] backdrop-blur-xl' : 'border-transparent bg-bg/60 backdrop-blur-sm')}>
           <div className="flex h-[68px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
@@ -287,9 +313,9 @@ export function AppShell({
                 type="button"
                 onClick={() => setMobileOpen(true)}
                 aria-label="Open navigation"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-card text-ink lg:hidden"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-card text-ink transition-transform motion-safe:active:scale-95 lg:hidden"
               >
-                <Menu className="h-5 w-5" />
+                <MenuIcon open={mobileOpen} />
               </button>
               <div className="min-w-0">
                 <p className="hidden text-[10px] font-bold uppercase tracking-[0.18em] text-muted sm:block">Control center</p>
@@ -358,6 +384,17 @@ export function AppShell({
         <ChevronRight className="hidden" />
       </span>
     </div>
+  );
+}
+
+/** Hamburger that morphs into a close mark while the drawer is open. Pure CSS, no JS per frame. */
+function MenuIcon({ open }: { open: boolean }) {
+  return (
+    <span aria-hidden="true" className="relative block h-4 w-5">
+      <span className={cn('absolute left-0 top-0 h-0.5 w-5 rounded bg-current motion-safe:transition-transform duration-300 ease-out', open && 'translate-y-[7px] rotate-45')} />
+      <span className={cn('absolute left-0 top-[7px] h-0.5 w-5 rounded bg-current motion-safe:transition-opacity duration-200', open && 'opacity-0')} />
+      <span className={cn('absolute left-0 top-[14px] h-0.5 w-5 rounded bg-current motion-safe:transition-transform duration-300 ease-out', open && '-translate-y-[7px] -rotate-45')} />
+    </span>
   );
 }
 

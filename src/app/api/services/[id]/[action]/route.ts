@@ -39,7 +39,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   const user = await getCurrentUser();
   if (!user) return fail('Sign in to continue.', 401);
   const { id, action } = await context.params;
-  const limited = rateLimit(`service-get:${user.id}:${id}`, 90, 60 * 1000);
+  const limited = await rateLimit(`service-get:${user.id}:${id}`, 90, 60 * 1000);
   if (!limited.allowed) return tooMany(limited.retryAfter);
   const service = await ownedService(id, user.id);
   if (!service) return fail('Service not found.', 404);
@@ -77,7 +77,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   if (!user) return fail('Sign in to continue.', 401);
   if (!verifyCsrf(request)) return fail('Cross-site request blocked.', 403);
   const { id, action } = await context.params;
-  const limited = rateLimit(`service-post:${user.id}:${id}`, 40, 60 * 1000);
+  const limited = await rateLimit(`service-post:${user.id}:${id}`, 40, 60 * 1000);
   if (!limited.allowed) return tooMany(limited.retryAfter);
   const service = await ownedService(id, user.id);
   if (!service) return fail('Service not found.', 404);
@@ -168,7 +168,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         return ok(result);
       }
       case 'reveal': {
-        const limitedReveal = rateLimit(`reveal:${user.id}:${id}`, 8, 60 * 1000);
+        const limitedReveal = await rateLimit(`reveal:${user.id}:${id}`, 8, 60 * 1000);
         if (!limitedReveal.allowed) return tooMany(limitedReveal.retryAfter);
         if (!service.credentialsEncrypted) return fail('No stored credentials exist for this service. Pterodactyl servers are managed from this dashboard.', 404);
         try {

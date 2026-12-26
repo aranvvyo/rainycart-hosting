@@ -16,7 +16,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   if (!user) return fail('Sign in to continue.', 401);
   if (!verifyCsrf(request)) return fail('Cross-site request blocked.', 403);
   const { id } = await context.params;
-  const limited = rateLimit(`pay:${user.id}:${id}`, 20, 60 * 1000);
+  const limited = await rateLimit(`pay:${user.id}:${id}`, 20, 60 * 1000);
   if (!limited.allowed) return tooMany(limited.retryAfter);
   const body = await request.json().catch(() => null);
   const parsed = schema.safeParse(body);

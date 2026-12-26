@@ -36,14 +36,23 @@ async function processJob(job: BackgroundJob): Promise<unknown> {
       const { syncResellerProfit } = await import('./reseller');
       return syncResellerProfit();
     }
+    case 'SEND_EMAIL': {
+      if (!payload.to || !payload.subject || !payload.html) throw new ProvisioningError('Email job is missing required fields.', false);
+      const { sendEmail } = await import('./email');
+      const delivery = await sendEmail({ to: String(payload.to), subject: String(payload.subject), html: String(payload.html), text: payload.text ? String(payload.text) : undefined });
+      if (!delivery.delivered && delivery.error && !/not configured/i.test(delivery.error)) throw new Error(delivery.error);
+      return delivery;
+    }
     case 'CLEANUP': {
       const now = Date.now();
-      const [sessions, logs, notifications] = await Promise.all([
+      const { cleanupExpiredOtps } = await import('./otp');
+      const [sessions, logs, notifications, otps] = await Promise.all([
         prisma.session.deleteMany({ where: { expiresAt: { lt: new Date(now - 7 * 86400000) } } }),
         prisma.apiLog.deleteMany({ where: { createdAt: { lt: new Date(now - 90 * 86400000) } } }),
         prisma.notification.deleteMany({ where: { readAt: { not: null }, createdAt: { lt: new Date(now - 90 * 86400000) } } }),
+        cleanupExpiredOtps(),
       ]);
-      return { sessionsDeleted: sessions.count, apiLogsDeleted: logs.count, notificationsDeleted: notifications.count };
+      return { sessionsDeleted: sessions.count, apiLogsDeleted: logs.count, notificationsDeleted: notifications.count, otpsDeleted: otps };
     }
     default:
       throw new ProvisioningError(`Unknown job type: ${job.type}`, false);

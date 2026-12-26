@@ -75,6 +75,9 @@ async function cleanup() {
     await prisma.ledgerEntry.deleteMany({ where: { OR: [{ userId: { in: ids } }, { walletId: { in: (await prisma.wallet.findMany({ where: { userId: { in: ids } }, select: { id: true } })).map((w) => w.id) } }] } });
     await prisma.wallet.deleteMany({ where: { userId: { in: ids } } });
     await prisma.notification.deleteMany({ where: { userId: { in: ids } } });
+    await prisma.emailOtp.deleteMany({ where: { OR: [{ email: { startsWith: RUN } }, { userId: { in: ids } }] } });
+    await prisma.verificationToken.deleteMany({ where: { userId: { in: ids } } }).catch(() => null);
+    await prisma.backgroundJob.deleteMany({ where: { type: 'SEND_EMAIL', payload: { path: ['to'], string_starts_with: RUN } } }).catch(() => null);
     await prisma.user.deleteMany({ where: { id: { in: ids } } });
   }
   await prisma.ledgerTransaction.deleteMany({ where: { entries: { none: {} } } });
@@ -555,6 +558,9 @@ test('jobs: idempotent enqueue, retry backoff and dead-letter handling', async (
   assert.equal(jobs.retryDelayMs(1), 30000);
   assert.equal(jobs.retryDelayMs(2), 60000);
   assert.equal(jobs.retryDelayMs(20), 3600000);
+  // Earlier checkout tests queue email jobs; park them so this test claims only its own failed job.
+  await prisma.backgroundJob.updateMany({ where: { type: 'SEND_EMAIL', status: 'PENDING', payload: { path: ['to'], string_starts_with: RUN } }, data: { status: 'DONE' } });
+  await prisma.backgroundJob.deleteMany({ where: { type: 'SEND_EMAIL', status: 'PENDING' } }).catch(() => null);
   const failed = await prisma.backgroundJob.create({ data: { type: 'UNKNOWN_TYPE_FOR_TEST', payload: { run: RUN } as object, maxAttempts: 1, availableAt: new Date(Date.now() - 3600000) } });
   const result = await jobs.runJobs({ limit: 1 });
   assert.ok(result.failed >= 1);

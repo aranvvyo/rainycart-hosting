@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
   if (!user) return fail('Sign in to transfer wallet funds.', 401);
   if (!verifyCsrf(request)) return fail('Cross-site request blocked.', 403);
   if (!user.emailVerifiedAt) return fail('Verify your email before transferring wallet funds.', 403);
-  const limited = rateLimit(`wallet-transfer:${user.id}`, 10, 10 * 60 * 1000);
+  const limited = await rateLimit(`wallet-transfer:${user.id}`, 10, 10 * 60 * 1000);
   if (!limited.allowed) return tooMany(limited.retryAfter);
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the transfer details.', 422);

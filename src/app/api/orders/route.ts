@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return fail('Sign in to place an order.', 401);
   if (!verifyCsrf(request)) return fail('Cross-site request blocked.', 403);
-  const limited = rateLimit(`orders:${user.id}`, 15, 60 * 1000);
+  const limited = await rateLimit(`orders:${user.id}`, 15, 60 * 1000);
   if (!limited.allowed) return tooMany(limited.retryAfter);
 
   const body = await request.json().catch(() => null);

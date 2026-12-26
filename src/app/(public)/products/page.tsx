@@ -2,7 +2,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { ArrowRight, Check, Cpu, HardDrive, Layers, MemoryStick, Network } from 'lucide-react';
 import { CategoryIcon } from '@/components/category-icon';
-import { Stagger } from '@/components/motion';
+import { SpotlightCard, Stagger } from '@/components/motion';
 import { Badge, ButtonLink, EmptyState, SectionHeading, buttonClass } from '@/components/ui';
 import { CATEGORIES, type ProductCategoryCode } from '@/lib/constants';
 import { getCatalogProducts } from '@/lib/catalog';
@@ -76,9 +76,8 @@ export default async function ProductsPage() {
                   {items.map((product) => {
                     const defaultConfig = product.configurations.find((c) => c.isDefault) ?? product.configurations[0];
                     return (
-                      <article
+                      <SpotlightCard
                         key={product.id}
-                        data-stagger
                         className={`group flex flex-col rounded-3xl border bg-card p-6 shadow-soft transition-all duration-300 hover:-translate-y-1 hover:shadow-lift sm:p-7 ${
                           product.isFeatured ? 'border-brand/35' : 'border-line hover:border-brand/30'
                         }`}
@@ -154,7 +153,7 @@ export default async function ProductsPage() {
                             See all options
                           </Link>
                         </div>
-                      </article>
+                      </SpotlightCard>
                     );
                   })}
                 </Stagger>

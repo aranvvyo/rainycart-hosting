@@ -1,5 +1,6 @@
 import { prisma } from './prisma';
 import { decryptSecret, encryptSecret } from './crypto';
+import { bumpCacheVersion } from './redis';
 
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {
   const row = await prisma.settings.findUnique({ where: { key } });
@@ -13,6 +14,8 @@ export async function setSetting(key: string, value: unknown) {
     create: { key, value: value as object },
     update: { value: value as object },
   });
+  // Settings feed cached public data (testimonials, tax, checkout notice). Bump the version.
+  await bumpCacheVersion('settings').catch(() => null);
 }
 
 export async function getTaxPercent(): Promise<number> {

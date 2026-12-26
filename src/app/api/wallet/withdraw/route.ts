@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
   if (!user) return fail('Sign in to request a withdrawal.', 401);
   if (!verifyCsrf(request)) return fail('Cross-site request blocked.', 403);
   if (!user.emailVerifiedAt) return fail('Verify your email before requesting a withdrawal.', 403);
-  const limited = rateLimit(`wallet-withdraw:${user.id}`, 5, 30 * 60 * 1000);
+  const limited = await rateLimit(`wallet-withdraw:${user.id}`, 5, 30 * 60 * 1000);
   if (!limited.allowed) return tooMany(limited.retryAfter);
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the withdrawal request.', 422);

@@ -148,6 +148,65 @@ export function CountUp({
   );
 }
 
+/**
+ * Pointer spotlight that follows the cursor over a card using CSS variables only.
+ * No React re-renders, no layout work, disabled under prefers-reduced-motion and on touch.
+ */
+export function SpotlightCard({ children, className }: { children: ReactNode; className?: string }) {
+  const ref = useRef<HTMLElement>(null);
+  const onMove = (event: React.PointerEvent<HTMLElement>) => {
+    if (event.pointerType !== 'mouse') return;
+    const el = ref.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    el.style.setProperty('--spot-x', `${event.clientX - rect.left}px`);
+    el.style.setProperty('--spot-y', `${event.clientY - rect.top}px`);
+  };
+  return (
+    <article ref={ref} data-stagger onPointerMove={onMove} className={cn('spotlight-card', className)}>
+      <span aria-hidden className="spotlight-overlay" />
+      {children}
+    </article>
+  );
+}
+
+/** Subtle magnetic hover for primary CTAs. Pointer-only, interruptible and GPU-friendly. */
+export function Magnetic({ children, className, strength = 10 }: { children: ReactNode; className?: string; strength?: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || prefersReducedMotion() || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+    let active: { pause: () => void } | null = null;
+    const onMove = (event: PointerEvent) => {
+      const rect = el.getBoundingClientRect();
+      const x = Math.max(-1, Math.min(1, ((event.clientX - (rect.left + rect.width / 2)) / (rect.width / 2)) * strength));
+      const y = Math.max(-1, Math.min(1, ((event.clientY - (rect.top + rect.height / 2)) / (rect.height / 2)) * strength));
+      import('animejs').then(({ animate }) => {
+        active?.pause();
+        active = animate(el, { translateX: x, translateY: y, duration: 260, ease: 'out(3)' });
+      });
+    };
+    const reset = () => {
+      import('animejs').then(({ animate }) => {
+        active?.pause();
+        active = animate(el, { translateX: 0, translateY: 0, duration: 650, ease: 'outElastic(1.2, 0.45)' });
+      });
+    };
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerleave', reset);
+    return () => {
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerleave', reset);
+      active?.pause();
+    };
+  }, [strength]);
+  return (
+    <div ref={ref} className={cn('inline-flex', className)}>
+      {children}
+    </div>
+  );
+}
+
 /** Button-like tactile feedback: subtle squash/stretch + spring on pointer down/up. */
 export function MotionPress({ children, className }: { children: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);

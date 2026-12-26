@@ -2,6 +2,7 @@ import 'server-only';
 import { cookies } from 'next/headers';
 import { cache } from 'react';
 import bcrypt from 'bcryptjs';
+import { hash as argon2Hash, verify as argon2Verify, type Algorithm } from '@node-rs/argon2';
 import type { Role, User } from '@prisma/client';
 import { prisma } from './prisma';
 import { randomToken, sha256, timingSafeEqualString } from './crypto';
@@ -22,12 +23,32 @@ export function toSafeUser(user: AuthUser): SafeUser {
   return safe;
 }
 
+const ARGON2_OPTIONS = {
+  algorithm: 2 as Algorithm, // Argon2id
+  memoryCost: 19_456, // 19 MiB, OWASP minimum for Argon2id
+  timeCost: 2,
+  parallelism: 1,
+  outputLen: 32,
+};
+
+/** New passwords use Argon2id. Existing bcrypt hashes stay valid and are upgraded on next login. */
 export async function hashPassword(password: string): Promise<string> {
-  return bcrypt.hash(password, 12);
+  return argon2Hash(password, ARGON2_OPTIONS);
+}
+
+export function passwordNeedsRehash(hash: string): boolean {
+  return !hash.startsWith('$argon2id$');
 }
 
 export async function verifyPassword(password: string, hash: string): Promise<boolean> {
-  return bcrypt.compare(password, hash);
+  if (!hash) return false;
+  try {
+    if (hash.startsWith('$argon2')) return await argon2Verify(hash, password);
+    if (hash.startsWith('$2')) return await bcrypt.compare(password, hash);
+  } catch {
+    return false;
+  }
+  return false;
 }
 
 export function validatePassword(password: string): string | null {

@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return fail('Sign in first.', 401);
   if (!verifyCsrf(request)) return fail('Cross-site request blocked.', 403);
-  const limited = rateLimit(`reseller-key:${user.id}`, 10, 10 * 60 * 1000);
+  const limited = await rateLimit(`reseller-key:${user.id}`, 10, 10 * 60 * 1000);
   if (!limited.allowed) return tooMany(limited.retryAfter);
   const reseller = await prisma.reseller.findUnique({ where: { userId: user.id }, include: { _count: { select: { apiKeys: { where: { isActive: true } } } } } });
   if (!reseller) return fail('You do not have a reseller account.', 403);

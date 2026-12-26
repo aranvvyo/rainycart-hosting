@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
   if (!user) return fail('Sign in to apply.', 401);
   if (!verifyCsrf(request)) return fail('Cross-site request blocked.', 403);
   if (!user.emailVerifiedAt) return fail('Verify your email address before applying to the affiliate program.', 403);
-  const limited = rateLimit(`affiliate-apply:${user.id}`, 4, 60 * 60 * 1000);
+  const limited = await rateLimit(`affiliate-apply:${user.id}`, 4, 60 * 60 * 1000);
   if (!limited.allowed) return tooMany(limited.retryAfter);
   const existing = await prisma.affiliate.findUnique({ where: { userId: user.id } });
   if (existing) return fail('You already have an affiliate account.', 409);

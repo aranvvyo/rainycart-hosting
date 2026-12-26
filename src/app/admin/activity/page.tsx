@@ -4,14 +4,21 @@ import { EmptyState, PageHeader } from '@/components/ui';
 import { canViewSection, requireAdminPage } from '@/lib/admin';
 import { formatDateTime } from '@/lib/format';
 import { prisma } from '@/lib/prisma';
+import { parsePageParams } from '@/lib/pagination';
+import { Pagination } from '@/components/pagination';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Admin Activity Logs' };
 
-export default async function AdminActivityPage() {
+export default async function AdminActivityPage({ searchParams }: { searchParams: Promise<{ page?: string; limit?: string }> }) {
   const viewer = await requireAdminPage();
   if (!canViewSection(viewer, 'activity')) return <div className="card-base"><EmptyState icon={Activity} title="No access" description="Your role does not include logs.view." /></div>;
-  const logs = await prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 150, include: { user: { select: { name: true, email: true, role: { select: { name: true } } } } } });
+  const { page: pageParam, limit: limitParam } = await searchParams;
+  const { page, limit, skip, totalPages } = parsePageParams({ page: pageParam, limit: limitParam }, { defaultLimit: 50 });
+  const [logs, total] = await Promise.all([
+    prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, skip, take: limit, include: { user: { select: { name: true, email: true, role: { select: { name: true } } } } } }),
+    prisma.auditLog.count(),
+  ]);
   return (
     <div>
       <PageHeader title="Activity Logs" description="Immutable audit trail of authentication, orders, payments, wallet changes, product edits, customer status changes and admin actions. Each entry records who, what, when and from which IP address." />
@@ -34,6 +41,7 @@ export default async function AdminActivityPage() {
           </table>
         </div>
       )}
+      <Pagination page={page} pages={totalPages(total)} basePath="/admin/activity" />
     </div>
   );
 }

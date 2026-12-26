@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { ArrowRight, Monitor, PlusCircle, Server } from 'lucide-react';
 import { CategoryIcon } from '@/components/category-icon';
+import { Disclosure } from '@/components/disclosure';
 import { RenewButton } from '@/components/service-actions';
 import { Badge, ButtonLink, EmptyState, PageHeader, StatusBadge } from '@/components/ui';
 import { getViewer } from '@/lib/auth';
@@ -42,15 +43,20 @@ export default async function VpsRdpPage() {
               const renewalUsd = Number(config.renewalBaseUsd ?? 0);
               const canRenew = Boolean(service.nextDueAt) && !['CANCELLED', 'TERMINATED'].includes(service.status) && !service.cancellationRequestedAt;
               return (
-                <div key={service.id} className="card-base flex flex-wrap items-center gap-4 p-4 sm:p-5">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-brand/20 bg-brand-soft text-brand"><CategoryIcon category={service.type} className="h-5 w-5" /></span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2"><Link href={`/dashboard/services/${service.id}`} className="text-sm font-bold text-ink hover:text-brand">{service.name}</Link><StatusBadge status={service.status} /></div>
-                    <p className="mt-1 text-xs text-muted">{Number(service.cpuCores)} vCPU · {Math.round(Number(service.memoryMb) / 1024)} GB RAM · {Math.round(Number(service.diskMb) / 1024)} GB NVMe · {service.location ?? 'Location pending'} · {service.operatingSystem ?? CATEGORIES[service.type as ProductCategoryCode]?.label}</p>
-                    <p className="mt-1 text-[11px] text-muted">{service.nextDueAt ? `Renews ${formatDate(service.nextDueAt)} · ${formatMoney(roundMoney(renewalUsd * rate), currency)}` : 'Renewal date is set after setup'}</p>
+                <div key={service.id} className="card-base p-4 sm:p-5">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-brand/20 bg-brand-soft text-brand"><CategoryIcon category={service.type} className="h-5 w-5" /></span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2"><Link href={`/dashboard/services/${service.id}`} className="text-sm font-bold text-ink hover:text-brand">{service.name}</Link><StatusBadge status={service.status} /></div>
+                      <p className="mt-1 text-xs text-muted">{service.location ?? 'Location pending'} · {service.operatingSystem ?? CATEGORIES[service.type as ProductCategoryCode]?.label}</p>
+                    </div>
+                    {canRenew && <RenewButton serviceId={service.id} size="sm" variant="secondary" label="Renew" />}
+                    <Link href={`/dashboard/services/${service.id}`} className="inline-flex h-8 items-center gap-1 rounded-lg bg-brand px-3 text-xs font-bold text-brand-ink transition hover:bg-brand-strong motion-safe:active:scale-[0.97]">Manage <ArrowRight className="h-3.5 w-3.5" /></Link>
                   </div>
-                  {canRenew && <RenewButton serviceId={service.id} size="sm" variant="secondary" label="Renew" />}
-                  <Link href={`/dashboard/services/${service.id}`} className="inline-flex h-8 items-center gap-1 rounded-lg bg-brand px-3 text-xs font-bold text-brand-ink transition hover:bg-brand-strong">Manage <ArrowRight className="h-3.5 w-3.5" /></Link>
+                  <Disclosure className="mt-3 border-t border-line pt-3" summary={<span className="text-xs font-bold text-muted">Specifications and renewal</span>}>
+                    <p className="text-xs text-muted">{Number(service.cpuCores)} vCPU · {Math.round(Number(service.memoryMb) / 1024)} GB RAM · {Math.round(Number(service.diskMb) / 1024)} GB NVMe</p>
+                    <p className="mt-1 text-[11px] text-muted">{service.nextDueAt ? `Renews ${formatDate(service.nextDueAt)} · ${formatMoney(roundMoney(renewalUsd * rate), currency)}` : 'Renewal date is set after setup'}</p>
+                  </Disclosure>
                 </div>
               );
             })}

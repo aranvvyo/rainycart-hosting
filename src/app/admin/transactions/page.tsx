@@ -7,21 +7,26 @@ import { PAYMENT_STATUS_LABELS, type CurrencyCode } from '@/lib/constants';
 import { formatDateTime, formatMoney, titleCase } from '@/lib/format';
 import { prisma } from '@/lib/prisma';
 import { cn } from '@/lib/utils';
+import { parsePageParams } from '@/lib/pagination';
+import { Pagination } from '@/components/pagination';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Admin Transactions' };
 
 const FILTERS = ['ALL', 'SUCCESS', 'PENDING', 'FAILED', 'EXPIRED', 'UNDERPAID', 'REFUNDED'];
 
-export default async function AdminTransactionsPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
+export default async function AdminTransactionsPage({ searchParams }: { searchParams: Promise<{ status?: string; page?: string; limit?: string }> }) {
   const viewer = await requireAdminPage();
   if (!canViewSection(viewer, 'transactions')) return <div className="card-base"><EmptyState icon={CreditCard} title="No access" description="Your role does not include payments.manage." /></div>;
-  const { status } = await searchParams;
+  const { status, page: pageParam, limit: limitParam } = await searchParams;
   const filter = status && FILTERS.includes(status) ? status : 'ALL';
-  const [payments, counts, totals] = await Promise.all([
-    prisma.payment.findMany({ where: filter !== 'ALL' ? { status: filter as 'SUCCESS' } : {}, orderBy: { createdAt: 'desc' }, take: 120, include: { user: { select: { id: true, name: true, email: true } }, order: { select: { id: true, orderNumber: true } } } }),
+  const where = filter !== 'ALL' ? { status: filter as 'SUCCESS' } : {};
+  const { page, limit, skip, totalPages } = parsePageParams({ page: pageParam, limit: limitParam }, { defaultLimit: 25 });
+  const [payments, counts, totals, total] = await Promise.all([
+    prisma.payment.findMany({ where, orderBy: { createdAt: 'desc' }, skip, take: limit, include: { user: { select: { id: true, name: true, email: true } }, order: { select: { id: true, orderNumber: true } } } }),
     prisma.payment.groupBy({ by: ['status'], _count: { _all: true } }),
     prisma.payment.aggregate({ where: { status: 'SUCCESS' }, _sum: { baseCurrencyAmount: true } }),
+    prisma.payment.count({ where }),
   ]);
   const countMap = Object.fromEntries(counts.map((row) => [row.status, row._count._all]));
 
@@ -64,6 +69,7 @@ export default async function AdminTransactionsPage({ searchParams }: { searchPa
           ))}
         </div>
       )}
+      <Pagination page={page} pages={totalPages(total)} basePath="/admin/transactions" params={{ status: filter === 'ALL' ? undefined : filter }} />
     </div>
   );
 }

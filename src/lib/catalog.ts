@@ -1,6 +1,14 @@
 import 'server-only';
 import { prisma } from './prisma';
 import { resolveProductForPricing, type CatalogProduct } from './pricing';
+import { bumpCacheVersion, cacheRemember } from './redis';
+
+const CATALOG_TTL_SECONDS = Number(process.env.CATALOG_CACHE_TTL_SECONDS) > 0 ? Number(process.env.CATALOG_CACHE_TTL_SECONDS) : 60;
+
+/** Invalidates every catalog/settings cache key immediately (products, testimonials). */
+export async function invalidateCatalogCache(): Promise<void> {
+  await Promise.all([bumpCacheVersion('catalog'), bumpCacheVersion('settings')]);
+}
 
 const productInclude = {
   configurations: { orderBy: { sortOrder: 'asc' as const } },
@@ -33,20 +41,29 @@ export function toCatalogProduct(product: NonNullable<ProductRow>): CatalogProdu
 }
 
 export async function getCatalogProducts(options: { activeOnly?: boolean } = {}): Promise<CatalogProduct[]> {
-  const products = await prisma.product.findMany({
-    where: options.activeOnly === false ? {} : { isActive: true },
-    include: productInclude,
-    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+  const activeOnly = options.activeOnly !== false;
+  return cacheRemember('catalog', activeOnly ? 'products:active' : 'products:all', CATALOG_TTL_SECONDS, async () => {
+    const products = await prisma.product.findMany({
+      where: activeOnly ? { isActive: true } : {},
+      include: productInclude,
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    });
+    return products.map(toCatalogProduct);
   });
-  return products.map(toCatalogProduct);
 }
 
 export async function getCatalogProductBySlug(slug: string): Promise<CatalogProduct | null> {
-  const product = await prisma.product.findFirst({ where: { slug, isActive: true }, include: productInclude });
-  return product ? toCatalogProduct(product) : null;
+  return cacheRemember('catalog', `product:${slug}`, CATALOG_TTL_SECONDS, async () => {
+    const product = await prisma.product.findFirst({ where: { slug, isActive: true }, include: productInclude });
+    return product ? toCatalogProduct(product) : null;
+  });
 }
 
 export async function getStorefrontSummary() {
+  return cacheRemember('catalog', 'storefront-summary', CATALOG_TTL_SECONDS, buildStorefrontSummary);
+}
+
+async function buildStorefrontSummary() {
   const products = await getCatalogProducts();
   const uniqueLocations = new Set<string>();
   let planVariants = 0;
@@ -77,15 +94,17 @@ export interface Testimonial {
 
 /** Real testimonials only: managed from Admin → Settings. No fabricated quotes are rendered. */
 export async function getTestimonials(): Promise<Testimonial[]> {
-  const row = await prisma.settings.findUnique({ where: { key: 'testimonials' } });
-  const value = row?.value;
-  if (!Array.isArray(value)) return [];
-  const list = value as unknown[];
-  return list
-    .filter((item): item is Testimonial => {
-      if (!item || typeof item !== 'object') return false;
-      const candidate = item as Record<string, unknown>;
-      return typeof candidate.quote === 'string' && typeof candidate.name === 'string' && typeof candidate.role === 'string';
-    })
-    .slice(0, 6);
+  return cacheRemember('settings', 'testimonials', 300, async () => {
+    const row = await prisma.settings.findUnique({ where: { key: 'testimonials' } });
+    const value = row?.value;
+    if (!Array.isArray(value)) return [];
+    const list = value as unknown[];
+    return list
+      .filter((item): item is Testimonial => {
+        if (!item || typeof item !== 'object') return false;
+        const candidate = item as Record<string, unknown>;
+        return typeof candidate.quote === 'string' && typeof candidate.name === 'string' && typeof candidate.role === 'string';
+      })
+      .slice(0, 6);
+  });
 }

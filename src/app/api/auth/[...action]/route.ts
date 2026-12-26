@@ -6,21 +6,26 @@ import {
   destroyCurrentSession,
   getCurrentUser,
   hashPassword,
+  passwordNeedsRehash,
   validatePassword,
   verifyPassword,
-  verifyCsrf,
 } from '@/lib/auth';
 import { decryptSecret, encryptSecret, randomToken, sha256 } from '@/lib/crypto';
 import { audit, fail, getClientIp, isSameOrigin, ok, rateLimit, tooMany } from '@/lib/http';
-import { canRevealDevToken, emailLayout, sendEmail } from '@/lib/email';
+import { canRevealDevToken, sendEmail } from '@/lib/email';
+import { newLoginEmail, passwordChangedEmail, passwordResetEmail, welcomeEmail } from '@/lib/email-templates';
+import { enqueueEmail } from '@/lib/email-queue';
+import { createOtpChallenge, otpConfig, verifyOtpChallenge, type OtpPurpose } from '@/lib/otp';
 import { CURRENCY_CODES } from '@/lib/constants';
 import { generateTotpSecret, otpauthUrl, totpCode, verifyTotp } from '@/lib/totp';
 import { notify } from '@/lib/notifications';
+import { logError } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
 const emailSchema = z.string().trim().toLowerCase().email().max(200);
 const passwordSchema = z.string().min(10).max(200);
+const purposeSchema = z.enum(['REGISTER', 'LOGIN', 'EMAIL_VERIFY']);
 
 function appUrl(request: NextRequest): string {
   return (process.env.APP_URL || new URL(request.url).origin).replace(/\/+$/, '');
@@ -34,6 +39,16 @@ async function issueVerificationToken(userId: string, type: 'EMAIL_VERIFY' | 'RE
   return token;
 }
 
+function otpResponse(result: Awaited<ReturnType<typeof createOtpChallenge>>) {
+  return {
+    otpRequired: true,
+    expiresInSeconds: result.expiresInSeconds,
+    cooldown: result.cooldown,
+    retryAfterSeconds: result.retryAfterSeconds,
+    ...(result.devCode ? { devOtp: result.devCode } : {}),
+  };
+}
+
 export async function POST(request: NextRequest, context: { params: Promise<{ action: string[] }> }) {
   const { action } = await context.params;
   const route = action.join('/');
@@ -43,7 +58,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
   try {
     switch (route) {
       case 'register': {
-        const limited = rateLimit(`register:${ip}`, 8, 60 * 60 * 1000);
+        const limited = await rateLimit(`register:${ip}`, 8, 60 * 60 * 1000);
         if (!limited.allowed) return tooMany(limited.retryAfter);
         const body = await request.json().catch(() => null);
         const parsed = z
@@ -58,8 +73,18 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the form and try again.', 422);
         const passwordError = validatePassword(parsed.data.password);
         if (passwordError) return fail(passwordError, 422);
+
         const existing = await prisma.user.findUnique({ where: { email: parsed.data.email } });
-        if (existing) return fail('An account with this email already exists.', 409);
+        if (existing) {
+          // Do not reveal whether an account exists. Only an unverified pending account with the
+          // same password can resume registration; verified accounts must sign in or reset password.
+          if (existing.status === 'PENDING' && !existing.emailVerifiedAt && (await verifyPassword(parsed.data.password, existing.passwordHash))) {
+            const otp = await createOtpChallenge({ email: existing.email, userId: existing.id, purpose: 'REGISTER', ip });
+            return ok({ email: existing.email, ...otpResponse(otp) });
+          }
+          return ok({ email: parsed.data.email, otpRequired: true, expiresInSeconds: otpConfig().expirySeconds, cooldown: false, retryAfterSeconds: 0 });
+        }
+
         const customerRole = await prisma.role.findUnique({ where: { key: 'CUSTOMER' } });
         if (!customerRole) return fail('Store roles are not initialised. Run the database seed.', 503);
         const passwordHash = await hashPassword(parsed.data.password);
@@ -71,7 +96,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
               passwordHash,
               roleId: customerRole.id,
               currency: (parsed.data.currency as 'USD') ?? 'USD',
-              status: 'ACTIVE',
+              status: 'PENDING',
             },
           });
           await tx.wallet.create({ data: { userId: created.id } });
@@ -85,21 +110,73 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
             await prisma.referral.create({ data: { affiliateId: affiliate.id, referredUserId: user.id } }).catch(() => null);
           }
         }
-        const token = await issueVerificationToken(user.id, 'EMAIL_VERIFY', 24 * 60 * 60 * 1000);
-        const link = `${appUrl(request)}/verify-email?token=${token}`;
-        await sendEmail({
-          to: user.email,
-          subject: 'Verify your Swappy Hosting email',
-          html: emailLayout('Confirm your email address', 'Welcome to Swappy Hosting. Confirm your email so you can place orders and manage servers.', { label: 'Verify email', url: link }),
-          text: `Verify your Swappy email: ${link}`,
-        });
+        const otp = await createOtpChallenge({ email: user.email, userId: user.id, purpose: 'REGISTER', ip });
+        await audit({ userId: user.id, action: 'auth.register_pending', entity: 'User', entityId: user.id, ip });
+        return ok({ email: user.email, ...otpResponse(otp) });
+      }
+
+      case 'verify-otp': {
+        const limited = await rateLimit(`verify-otp:${ip}`, 20, 10 * 60 * 1000);
+        if (!limited.allowed) return tooMany(limited.retryAfter);
+        const parsed = z
+          .object({ email: emailSchema, code: z.string().trim().min(4).max(10), purpose: purposeSchema })
+          .safeParse(await request.json().catch(() => null));
+        if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Enter the 6-digit code from your email.', 422);
+        const purpose = parsed.data.purpose as OtpPurpose;
+        const verified = await verifyOtpChallenge({ email: parsed.data.email, purpose, code: parsed.data.code });
+        if (!verified.ok) {
+          return fail(verified.error, 400, verified.attemptsLeft !== undefined ? { attemptsLeft: verified.attemptsLeft } : undefined);
+        }
+        const user = await prisma.user.findUnique({ where: { email: parsed.data.email }, include: { role: true } });
+        if (!user) return fail('This code is no longer valid. Request a new code.', 400);
+        if (user.status === 'SUSPENDED') return fail('This account is suspended. Contact support for help.', 403);
+
+        const now = new Date();
+        if (purpose === 'EMAIL_VERIFY') {
+          await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: user.emailVerifiedAt ?? now, ...(user.status === 'PENDING' ? { status: 'ACTIVE' } : {}) } });
+          await notify(user.id, { title: 'Email verified', body: 'Your email address is confirmed. You can now place orders.', type: 'SUCCESS', link: '/dashboard' });
+          await audit({ userId: user.id, action: 'auth.email_verified', entity: 'User', entityId: user.id, ip });
+          return ok({ verified: true, redirect: '/dashboard' });
+        }
+        if (purpose === 'LOGIN' && user.status === 'PENDING') {
+          // A pending account can complete sign-in only after proving control of the email.
+          await prisma.user.update({ where: { id: user.id }, data: { status: 'ACTIVE', emailVerifiedAt: user.emailVerifiedAt ?? now, lastLoginAt: now } });
+        } else {
+          await prisma.user.update({
+            where: { id: user.id },
+            data: { emailVerifiedAt: user.emailVerifiedAt ?? now, lastLoginAt: now, ...(purpose === 'REGISTER' && user.status === 'PENDING' ? { status: 'ACTIVE' } : {}) },
+          });
+        }
         await createSession(user.id, { ip, userAgent: request.headers.get('user-agent') });
-        await audit({ userId: user.id, action: 'auth.register', entity: 'User', entityId: user.id, ip });
-        return ok({
-          user: { id: user.id, name: user.name, email: user.email },
-          redirect: '/dashboard',
-          devVerificationUrl: canRevealDevToken() ? link : undefined,
-        });
+        await audit({ userId: user.id, action: purpose === 'REGISTER' ? 'auth.register_verified' : 'auth.login_verified', entity: 'User', entityId: user.id, ip });
+        if (purpose === 'REGISTER') {
+          await notify(user.id, { title: 'Welcome to Swappy', body: 'Your email is verified. You can now order servers and top up your wallet.', type: 'SUCCESS', link: '/dashboard' });
+          await enqueueEmail({ to: user.email, content: welcomeEmail(user.name), idempotencyKey: `welcome:${user.id}` });
+        } else {
+          await enqueueEmail({ to: user.email, content: newLoginEmail({ ip, time: now }), idempotencyKey: `login:${user.id}:${Date.now()}` });
+        }
+        const redirect = user.role.isStaff ? '/admin' : '/dashboard';
+        return ok({ user: { id: user.id, name: user.name, email: user.email, role: user.role.key }, redirect });
+      }
+
+      case 'resend-otp': {
+        const limited = await rateLimit(`resend-otp:${ip}`, 10, 15 * 60 * 1000);
+        if (!limited.allowed) return tooMany(limited.retryAfter);
+        const parsed = z
+          .object({ email: emailSchema, purpose: z.enum(['REGISTER', 'LOGIN']) })
+          .safeParse(await request.json().catch(() => null));
+        if (!parsed.success) return fail('Enter a valid email address.', 422);
+        const user = await prisma.user.findUnique({ where: { email: parsed.data.email } });
+        if (!user || user.status === 'SUSPENDED') {
+          // Same shape as the normal cooldown response to prevent account enumeration.
+          return ok({ otpRequired: true, expiresInSeconds: otpConfig().expirySeconds, cooldown: true, retryAfterSeconds: otpConfig().resendCooldownSeconds });
+        }
+        const purpose = parsed.data.purpose as OtpPurpose;
+        if (purpose === 'REGISTER' && (user.emailVerifiedAt || user.status === 'ACTIVE')) {
+          return ok({ otpRequired: true, expiresInSeconds: otpConfig().expirySeconds, cooldown: true, retryAfterSeconds: otpConfig().resendCooldownSeconds });
+        }
+        const otp = await createOtpChallenge({ email: user.email, userId: user.id, purpose, ip });
+        return ok({ email: user.email, ...otpResponse(otp), sent: otp.sent });
       }
 
       case 'login': {
@@ -108,7 +185,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           .object({ email: emailSchema, password: z.string().min(1).max(200), token: z.string().trim().optional().nullable() })
           .safeParse(body);
         if (!parsed.success) return fail('Enter your email and password.', 422);
-        const limited = rateLimit(`login:${ip}:${parsed.data.email}`, 10, 15 * 60 * 1000);
+        const limited = await rateLimit(`login:${ip}:${parsed.data.email}`, 10, 15 * 60 * 1000);
         if (!limited.allowed) return tooMany(limited.retryAfter);
         const user = await prisma.user.findUnique({ where: { email: parsed.data.email }, include: { role: true } });
         const valid = user ? await verifyPassword(parsed.data.password, user.passwordHash) : false;
@@ -116,7 +193,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           await audit({ userId: user?.id ?? null, action: 'auth.login_failed', entity: 'User', entityId: user?.id ?? null, ip });
           return fail('Email or password is incorrect.', 401);
         }
-        if (user.status !== 'ACTIVE') return fail('This account is suspended. Contact support for help.', 403);
+        if (user.status === 'SUSPENDED') return fail('This account is suspended. Contact support for help.', 403);
         if (user.twoFactorEnabled) {
           if (!parsed.data.token) return fail('Enter the 6-digit code from your authenticator app.', 401, { requires2FA: true });
           let secret: string;
@@ -130,13 +207,12 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
             return fail('That authentication code is not valid.', 401, { requires2FA: true });
           }
         }
-        await createSession(user.id, { ip, userAgent: request.headers.get('user-agent') });
-        await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
-        await audit({ userId: user.id, action: 'auth.login', entity: 'User', entityId: user.id, ip });
-        return ok({
-          user: { id: user.id, name: user.name, email: user.email, role: user.role.key },
-          redirect: user.role.isStaff ? '/admin' : '/dashboard',
-        });
+        // Upgrade legacy bcrypt hashes to Argon2id after a successful password check.
+        if (passwordNeedsRehash(user.passwordHash)) {
+          await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(parsed.data.password) } }).catch(() => null);
+        }
+        const otp = await createOtpChallenge({ email: user.email, userId: user.id, purpose: 'LOGIN', ip });
+        return ok({ email: user.email, userId: user.id, ...otpResponse(otp) });
       }
 
       case 'logout': {
@@ -154,7 +230,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         }
         await prisma.$transaction([
           prisma.verificationToken.update({ where: { id: row.id }, data: { usedAt: new Date() } }),
-          prisma.user.update({ where: { id: row.userId }, data: { emailVerifiedAt: new Date() } }),
+          prisma.user.update({ where: { id: row.userId }, data: { emailVerifiedAt: new Date(), ...(await prisma.user.findUnique({ where: { id: row.userId }, select: { status: true } }))?.status === 'PENDING' ? { status: 'ACTIVE' } : {} } }),
         ]);
         await notify(row.userId, { title: 'Email verified', body: 'Your email address is confirmed. You can now place orders.', type: 'SUCCESS', link: '/dashboard' });
         await audit({ userId: row.userId, action: 'auth.email_verified', entity: 'User', entityId: row.userId, ip });
@@ -165,43 +241,32 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         const user = await getCurrentUser();
         if (!user) return fail('Sign in first.', 401);
         if (user.emailVerifiedAt) return ok({ alreadyVerified: true });
-        const limited = rateLimit(`resend-verify:${user.id}`, 3, 15 * 60 * 1000);
+        const limited = await rateLimit(`resend-verify:${user.id}`, 3, 15 * 60 * 1000);
         if (!limited.allowed) return tooMany(limited.retryAfter);
-        const token = await issueVerificationToken(user.id, 'EMAIL_VERIFY', 24 * 60 * 60 * 1000);
-        const link = `${appUrl(request)}/verify-email?token=${token}`;
-        const delivery = await sendEmail({
-          to: user.email,
-          subject: 'Verify your Swappy Hosting email',
-          html: emailLayout('Confirm your email address', 'Use the button below to confirm your email address.', { label: 'Verify email', url: link }),
-          text: `Verify your Swappy email: ${link}`,
-        });
-        return ok({ sent: delivery.delivered, devVerificationUrl: canRevealDevToken() ? link : undefined });
+        const otp = await createOtpChallenge({ email: user.email, userId: user.id, purpose: 'EMAIL_VERIFY', ip });
+        return ok({ email: user.email, sent: otp.sent, cooldown: otp.cooldown, retryAfterSeconds: otp.retryAfterSeconds, devOtp: otp.devCode });
       }
 
       case 'forgot-password': {
-        const limited = rateLimit(`forgot:${ip}`, 5, 30 * 60 * 1000);
+        const limited = await rateLimit(`forgot:${ip}`, 5, 30 * 60 * 1000);
         if (!limited.allowed) return tooMany(limited.retryAfter);
         const body = await request.json().catch(() => null);
         const parsed = z.object({ email: emailSchema }).safeParse(body);
         if (!parsed.success) return fail('Enter a valid email address.', 422);
         const user = await prisma.user.findUnique({ where: { email: parsed.data.email } });
         let devResetUrl: string | undefined;
-        if (user && user.status === 'ACTIVE') {
+        if (user && user.status !== 'SUSPENDED') {
           const token = await issueVerificationToken(user.id, 'RESET_PASSWORD', 60 * 60 * 1000);
           const link = `${appUrl(request)}/reset-password?token=${token}`;
-          await sendEmail({
-            to: user.email,
-            subject: 'Reset your Swappy Hosting password',
-            html: emailLayout('Reset your password', 'This link expires in 60 minutes. If you did not request a reset, ignore this email.', { label: 'Reset password', url: link }),
-            text: `Reset your Swappy password: ${link}`,
-          });
+          const mail = passwordResetEmail(link);
+          await sendEmail({ to: user.email, subject: mail.subject, html: mail.html, text: mail.text });
           if (canRevealDevToken()) devResetUrl = link;
         }
         return ok({ message: 'If an account exists for that email, a reset link has been sent.', devResetUrl });
       }
 
       case 'reset-password': {
-        const limited = rateLimit(`reset:${ip}`, 10, 30 * 60 * 1000);
+        const limited = await rateLimit(`reset:${ip}`, 10, 30 * 60 * 1000);
         if (!limited.allowed) return tooMany(limited.retryAfter);
         const body = await request.json().catch(() => null);
         const parsed = z.object({ token: z.string().min(10).max(300), password: passwordSchema }).safeParse(body);
@@ -213,12 +278,15 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           return fail('This reset link is invalid or has expired. Request a new one.', 400);
         }
         const passwordHash = await hashPassword(parsed.data.password);
+        const target = await prisma.user.findUnique({ where: { id: row.userId }, select: { email: true, name: true, emailVerifiedAt: true, status: true } });
         await prisma.$transaction([
-          prisma.user.update({ where: { id: row.userId }, data: { passwordHash, emailVerifiedAt: (await prisma.user.findUnique({ where: { id: row.userId } }))?.emailVerifiedAt ?? undefined } }),
+          prisma.user.update({ where: { id: row.userId }, data: { passwordHash, ...(target && !target.emailVerifiedAt ? { emailVerifiedAt: new Date() } : {}), ...(target?.status === 'PENDING' ? { status: 'ACTIVE' } : {}) } }),
           prisma.verificationToken.update({ where: { id: row.id }, data: { usedAt: new Date() } }),
           prisma.session.deleteMany({ where: { userId: row.userId } }),
+          prisma.emailOtp.updateMany({ where: { userId: row.userId, consumedAt: null }, data: { consumedAt: new Date() } }),
         ]);
         await audit({ userId: row.userId, action: 'auth.password_reset', entity: 'User', entityId: row.userId, ip });
+        if (target?.email) await enqueueEmail({ to: target.email, content: passwordChangedEmail({ ip }), idempotencyKey: `pwd-reset:${row.id}` });
         return ok({ reset: true });
       }
 
@@ -226,7 +294,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         const user = await getCurrentUser();
         if (!user) return fail('Sign in first.', 401);
         if (user.twoFactorEnabled) return fail('Two-factor authentication is already enabled. Disable it before setting up a new device.', 409);
-        const limited = rateLimit(`2fa-setup:${user.id}`, 6, 15 * 60 * 1000);
+        const limited = await rateLimit(`2fa-setup:${user.id}`, 6, 15 * 60 * 1000);
         if (!limited.allowed) return tooMany(limited.retryAfter);
         const secret = generateTotpSecret();
         await prisma.user.update({ where: { id: user.id }, data: { twoFactorSecret: encryptSecret(secret) } });
@@ -256,7 +324,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
       case '2fa/disable': {
         const user = await getCurrentUser();
         if (!user) return fail('Sign in first.', 401);
-        const limited = rateLimit(`2fa-disable:${user.id}`, 5, 15 * 60 * 1000);
+        const limited = await rateLimit(`2fa-disable:${user.id}`, 5, 15 * 60 * 1000);
         if (!limited.allowed) return tooMany(limited.retryAfter);
         const body = await request.json().catch(() => null);
         const password = typeof body?.password === 'string' ? body.password : '';
@@ -270,7 +338,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         return fail('Unknown authentication action.', 404);
     }
   } catch (error) {
-    console.error(`[auth:${route}]`, error);
+    logError('auth.route_failed', error, { route, ip });
     return fail('Something went wrong. Please try again.', 500);
   }
 }
