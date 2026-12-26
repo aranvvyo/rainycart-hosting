@@ -47,6 +47,7 @@ import {
   type ProductCategoryCode,
 } from '@/lib/constants';
 import { calculateQuote, PricingError, type CatalogProduct, type PricingCoupon } from '@/lib/pricing';
+import type { PricingTier } from '@/lib/pricing-tiers';
 import { formatMoney, mbToGb, roundMoney } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -62,6 +63,11 @@ export interface CheckoutGateways {
   famgateway: boolean;
   nowpayments: boolean;
   wallet: boolean;
+}
+
+export interface CheckoutTierOption extends PricingTier {
+  eligible: boolean;
+  reason: string | null;
 }
 
 interface PaymentInstructions {
@@ -96,6 +102,7 @@ interface Props {
   taxPercent: number;
   gateways: CheckoutGateways;
   viewer: CheckoutViewer;
+  tiers: CheckoutTierOption[];
 }
 
 type Method = 'wallet' | 'famgateway' | 'nowpayments';
@@ -131,6 +138,7 @@ export function CheckoutClient({
   taxPercent,
   gateways,
   viewer,
+  tiers,
 }: Props) {
   const router = useRouter();
   const { currency, rates, setCurrency } = useCurrency();
@@ -153,6 +161,10 @@ export function CheckoutClient({
   );
   const [gameVersion, setGameVersion] = useState('');
   const [cycle, setCycle] = useState<BillingCycleCode>(initialCycle);
+  const [tierId, setTierId] = useState<string>(() => {
+    if (tiers.some((tier) => tier.id === 'starter' && tier.eligible)) return 'starter';
+    return tiers.find((tier) => tier.eligible)?.id ?? '';
+  });
 
   const [coupon, setCoupon] = useState<PricingCoupon | null>(null);
   const [couponInput, setCouponInput] = useState('');
@@ -196,6 +208,8 @@ export function CheckoutClient({
   const product = products.find((p) => p.slug === productSlug) ?? null;
   const config = product?.configurations.find((c) => c.id === configId) ?? product?.configurations[0] ?? null;
   const cycleMeta = BILLING_CYCLES[cycle];
+  const selectedTier = tiers.find((tier) => tier.id === tierId && tier.eligible) ?? tiers.find((tier) => tier.eligible) ?? null;
+  const tierPricing = selectedTier ? { id: selectedTier.id, name: selectedTier.name, multiplier: selectedTier.multiplier } : null;
 
   const quoteResult = useMemo(() => {
     if (!product) return { quote: null, error: 'Select a product to continue.' };
@@ -210,13 +224,14 @@ export function CheckoutClient({
           rate: rates[currency] || 1,
           taxPercent,
           coupon,
+          tier: tierPricing,
         }),
         error: null,
       };
     } catch (err) {
       return { quote: null, error: err instanceof PricingError ? err.message : 'Could not calculate a price.' };
     }
-  }, [product, config?.id, addonIds, cycle, currency, rates, taxPercent, coupon]);
+  }, [product, config?.id, addonIds, cycle, currency, rates, taxPercent, coupon, selectedTier?.id, selectedTier?.multiplier, selectedTier?.name]);
   const quote = quoteResult.quote;
 
   const enabledMethods = useMemo(() => {
@@ -275,6 +290,7 @@ export function CheckoutClient({
           billingCycle: cycle,
           currency,
           couponCode: code,
+          tierId: tierPricing?.id ?? null,
         }),
       });
       const body = await response.json();
@@ -362,6 +378,7 @@ export function CheckoutClient({
             operatingSystem: os,
             gameVersion: gameVersion.trim() || null,
             couponCode: coupon?.code ?? null,
+            tierId: tierPricing?.id ?? null,
             idempotencyKey,
           }),
         });
@@ -814,6 +831,68 @@ export function CheckoutClient({
                   </div>
                 </div>
 
+                {/* pricing profiles: exactly five configurable tiers; server recalculates every price */}
+                {tiers.length > 0 && (
+                  <div>
+                    <div className="mb-2.5 flex items-center justify-between gap-3">
+                      <h3 className="text-sm font-bold text-ink">Pricing profile <span className="font-normal text-muted">· your eligible plans</span></h3>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">Verified on server</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {tiers.map((tier) => {
+                        const selected = selectedTier?.id === tier.id;
+                        const pct = Math.round((1 - tier.multiplier) * 100);
+                        return (
+                          <button
+                            key={tier.id}
+                            type="button"
+                            aria-pressed={selected}
+                            disabled={!tier.eligible || busy}
+                            title={!tier.eligible ? tier.reason ?? 'Not available for your account.' : tier.description}
+                            onClick={() => {
+                              if (!tier.eligible) return;
+                              setTierId(tier.id);
+                              setPendingOrderId(null);
+                              setError(null);
+                            }}
+                            className={cn(
+                              'relative rounded-xl border px-3 py-3 text-left transition-all active:scale-[0.98]',
+                              selected
+                                ? 'border-brand bg-brand-soft shadow-[0_0_0_1px_rgb(var(--brand)/0.35)]'
+                                : tier.eligible
+                                  ? 'border-line bg-surface hover:border-brand/40'
+                                  : 'cursor-not-allowed border-line/70 bg-surface/40 opacity-55'
+                            )}
+                          >
+                            <span className="flex items-center gap-1.5">
+                              <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: tier.color }} />
+                              <span className="truncate text-sm font-bold text-ink">{tier.name}</span>
+                            </span>
+                            <span className={cn('mt-1 block text-[11px] font-semibold', pct > 0 ? 'text-brand' : pct < 0 ? 'text-warning' : 'text-muted')}>
+                              {pct > 0 ? `${pct}% off base` : pct < 0 ? `${Math.abs(pct)}% adjustment` : 'Standard price'}
+                            </span>
+                            <span className="mt-1 block text-[10px] leading-snug text-muted">
+                              {tier.eligible ? tier.description : tier.reason ?? 'Not available yet'}
+                            </span>
+                            {selected && (
+                              <span className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-brand text-brand-ink shadow-sm">
+                                <Check className="h-3 w-3" strokeWidth={3} />
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {selectedTier && (
+                      <div className="mt-2.5 rounded-xl border border-line bg-elevated/40 px-3.5 py-2.5 text-[11px] leading-relaxed text-muted">
+                        <strong className="text-ink">{selectedTier.name}:</strong> {selectedTier.description}
+                        {selectedTier.benefits.length > 0 && <> · {selectedTier.benefits.join(' · ')}</>}
+                        {selectedTier.featureLimits.length > 0 && <span className="mt-1 block">Limits: {selectedTier.featureLimits.join(' · ')}</span>}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* add-ons */}
                 {product.addons.length > 0 && (
                   <div>
@@ -1020,7 +1099,16 @@ export function CheckoutClient({
                       ))}
                     </div>
                     <div className="mt-4 space-y-1.5 border-t border-line pt-3.5 text-sm">
-                      <Row label="Subtotal" value={formatMoney(quote.subtotal, currency)} />
+                      {quote.tierName ? (
+                        <>
+                          <Row label="Original price" value={formatMoney(quote.originalSubtotal, currency)} />
+                          {quote.tierSaving > 0 && <Row label={`${quote.tierName} pricing`} value={`−${formatMoney(quote.tierSaving, currency)}`} accent />}
+                          {quote.tierSaving < 0 && <Row label={`${quote.tierName} pricing adjustment`} value={`+${formatMoney(Math.abs(quote.tierSaving), currency)}`} />}
+                          <Row label={`${quote.tierName} price`} value={formatMoney(quote.subtotal, currency)} />
+                        </>
+                      ) : (
+                        <Row label="Subtotal" value={formatMoney(quote.subtotal, currency)} />
+                      )}
                       {quote.discount > 0 && <Row label={`Discount${quote.couponCode ? ` (${quote.couponCode})` : ''}`} value={`−${formatMoney(quote.discount, currency)}`} accent />}
                       {quote.tax > 0 && <Row label={`Tax (${taxPercent}%)`} value={formatMoney(quote.tax, currency)} />}
                       <div className="flex items-center justify-between border-t border-line pt-3">

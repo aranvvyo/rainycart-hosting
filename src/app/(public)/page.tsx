@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import type { Metadata } from 'next';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -16,16 +17,21 @@ import {
   Wallet,
   Zap,
 } from 'lucide-react';
-import { HeroArt } from '@/components/home/hero-art';
-import { LiveGlobe } from '@/components/home/live-globe';
+import { GlobeScene } from '@/components/globe-scene';
 import { FeaturedPlans } from '@/components/featured-plans';
 import { Stagger, CountUp, Magnetic } from '@/components/motion';
 import { CategoryIcon } from '@/components/category-icon';
 import { Badge, ButtonLink, EmptyState, SectionHeading, buttonClass } from '@/components/ui';
 import { CATEGORIES, type ProductCategoryCode } from '@/lib/constants';
 import { getCatalogProducts, getStorefrontSummary, getTestimonials } from '@/lib/catalog';
+import { getHomepageContent } from '@/lib/homepage-server';
 
 export const dynamic = 'force-dynamic';
+
+export async function generateMetadata(): Promise<Metadata> {
+  const content = await getHomepageContent();
+  return { title: { absolute: content.seoTitle }, description: content.seoDescription };
+}
 
 const WHY = [
   {
@@ -88,7 +94,7 @@ const FAQS = [
 ];
 
 export default async function HomePage() {
-  const [summary, products, testimonials] = await Promise.all([getStorefrontSummary(), getCatalogProducts(), getTestimonials()]);
+  const [summary, products, testimonials, content] = await Promise.all([getStorefrontSummary(), getCatalogProducts(), getTestimonials(), getHomepageContent()]);
   const featured = summary.featured.length > 0 ? summary.featured : products.slice(0, 3);
   const hasLiveStats = summary.productCount > 0 || summary.planVariants > 0 || summary.locationCount > 0;
   const categoryCounts = new Map<string, number>();
@@ -108,6 +114,19 @@ export default async function HomePage() {
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }} />
 
+      {content.announcement && (
+        <div className="border-b border-brand/20 bg-brand-soft/70">
+          <div className="container-x flex items-center justify-center gap-2 py-2.5 text-center text-xs font-semibold text-ink">
+            <span className="h-1.5 w-1.5 rounded-full bg-brand" />
+            {content.announcementHref ? (
+              <Link href={content.announcementHref} className="underline-offset-2 hover:underline">{content.announcement} →</Link>
+            ) : (
+              <span>{content.announcement}</span>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* ---------------------------------- HERO ---------------------------------- */}
       <section className="relative overflow-hidden pb-16 pt-10 sm:pb-24 sm:pt-16 lg:pb-28 lg:pt-20">
         <div className="pointer-events-none absolute inset-0 -z-10" aria-hidden="true">
@@ -120,27 +139,27 @@ export default async function HomePage() {
             <div data-stagger>
               <span className="inline-flex items-center gap-2 rounded-full border border-brand/25 bg-brand-soft/70 py-1.5 pl-1.5 pr-3.5 text-xs font-semibold text-ink backdrop-blur">
                 <span className="rounded-full bg-brand px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-brand-ink">New</span>
-                Pterodactyl game hosting, built into Swappy
+                {content.heroEyebrow}
                 <ArrowRight className="h-3.5 w-3.5 text-brand" />
               </span>
             </div>
             <h1 data-stagger className="mt-6 text-balance font-display text-[42px] font-extrabold leading-[1.02] tracking-[-0.045em] text-ink sm:text-6xl lg:text-[68px]">
-              Power Your World.
+              {content.heroTitle}
               <br />
-              <span className="text-gradient-brand">Host Without Limits.</span>
+              <span className="text-gradient-brand">{content.heroHighlight}</span>
             </h1>
             <p data-stagger className="mt-6 max-w-xl text-base leading-relaxed text-muted sm:text-lg">
-              Reliable VPS, Windows RDP and game server hosting with automated provisioning, real-time server metrics and payments that work where you live. Deploy in minutes, manage everything from one clean dashboard.
+              {content.heroDescription}
             </p>
             <div data-stagger className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Magnetic className="w-full sm:w-auto">
-                <ButtonLink href="/pricing" size="lg" className="group w-full sm:w-auto">
-                  Get started
+                <ButtonLink href={content.primaryCtaHref} size="lg" className="group w-full sm:w-auto">
+                  {content.primaryCtaLabel}
                   <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
                 </ButtonLink>
               </Magnetic>
-              <ButtonLink href="/products" size="lg" variant="secondary">
-                Explore Plans
+              <ButtonLink href={content.secondaryCtaHref} size="lg" variant="secondary">
+                {content.secondaryCtaLabel}
               </ButtonLink>
             </div>
             <div data-stagger className="mt-8 flex flex-wrap gap-x-5 gap-y-2.5 text-[13px] font-medium text-muted">
@@ -153,7 +172,16 @@ export default async function HomePage() {
             </div>
           </Stagger>
           <div className="relative">
-            <HeroArt />
+            <div className="relative overflow-hidden rounded-[30px] border border-[#173a2f] bg-[#020807] p-2 shadow-[0_50px_100px_-50px_rgba(0,20,15,0.9)]">
+              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_55%_45%,rgba(32,150,120,0.22),transparent_60%)]" aria-hidden="true" />
+              <div className="relative aspect-square w-full sm:aspect-[5/4] lg:aspect-square">
+                <GlobeScene locations={summary.locations} />
+              </div>
+              <div className="relative flex flex-wrap items-center justify-between gap-2 border-t border-white/10 px-4 py-3 text-[11px] font-semibold text-[#a8d8cc]">
+                <span className="inline-flex items-center gap-1.5"><Globe2 className="h-3.5 w-3.5 text-[#5be6c2]" /> Interactive network globe · configured regions only</span>
+                <span className="rounded-full border border-white/10 px-2.5 py-1 text-[10px] uppercase tracking-wider text-[#7fb3a6]">Drag to rotate</span>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -285,13 +313,12 @@ export default async function HomePage() {
           </div>
 
           <div className="relative">
-            <div className="relative overflow-hidden rounded-[28px] border border-line bg-card p-6 shadow-lift sm:p-8">
-              <div className="pointer-events-none absolute inset-0 grid-pattern opacity-50" aria-hidden="true" />
-              <div className="pointer-events-none absolute left-1/2 top-1/2 h-[320px] w-[320px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand/15 blur-[80px]" aria-hidden="true" />
-              <div className="relative mx-auto aspect-square w-full max-w-[420px]">
-                <LiveGlobe locations={summary.locations} />
+            <div className="relative overflow-hidden rounded-[28px] border border-[#173a2f] bg-[#020807] p-6 shadow-lift sm:p-8">
+              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,rgba(32,150,120,0.2),transparent_62%)]" aria-hidden="true" />
+              <div className="relative mx-auto aspect-square w-full max-w-[460px]">
+                <GlobeScene locations={summary.locations} />
               </div>
-              <div className="relative mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-5 text-xs text-muted">
+              <div className="relative mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-5 text-xs text-[#a8d8cc]">
                 <span className="inline-flex items-center gap-1.5"><Globe2 className="h-3.5 w-3.5 text-brand" /> {summary.locationCount} production regions</span>
                 <Badge variant="outline">Choose at checkout</Badge>
               </div>

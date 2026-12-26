@@ -1,7 +1,10 @@
 import type { Metadata } from 'next';
-import { CheckoutClient, type CheckoutGateways, type CheckoutViewer } from '@/components/checkout-client';
+import { CheckoutClient, type CheckoutGateways, type CheckoutTierOption, type CheckoutViewer } from '@/components/checkout-client';
 import { getViewer } from '@/lib/auth';
 import { getCatalogProducts } from '@/lib/catalog';
+import { getTierEligibilityContext } from '@/lib/orders';
+import { getPricingTierConfig } from '@/lib/pricing-tiers-server';
+import { tierEligibility } from '@/lib/pricing-tiers';
 import { BILLING_CYCLE_CODES, CURRENCY_CODES, type BillingCycleCode, type CurrencyCode } from '@/lib/constants';
 import { getEffectiveRates } from '@/lib/currency';
 import { prisma } from '@/lib/prisma';
@@ -25,15 +28,23 @@ type SP = {
 
 export default async function CheckoutPage({ searchParams }: { searchParams: Promise<SP> }) {
   const params = await searchParams;
-  const [products, ratesResult, taxPercent, fam, nowpayments, viewer] = await Promise.all([
+  const [products, ratesResult, taxPercent, fam, nowpayments, viewer, tierConfig] = await Promise.all([
     getCatalogProducts(),
     getEffectiveRates(),
     getTaxPercent(),
     getFamGatewayConfig(),
     getNowPaymentsConfig(),
     getViewer(),
+    getPricingTierConfig(),
   ]);
-  const wallet = viewer ? await prisma.wallet.findUnique({ where: { userId: viewer.id } }) : null;
+  const [wallet, tierCtx] = await Promise.all([
+    viewer ? prisma.wallet.findUnique({ where: { userId: viewer.id } }) : Promise.resolve(null),
+    getTierEligibilityContext(viewer?.id ?? null),
+  ]);
+  const tiers: CheckoutTierOption[] = tierConfig.tiers.map((tier) => {
+    const result = tierEligibility(tier, tierCtx);
+    return { ...tier, eligible: result.eligible, reason: result.reason };
+  });
 
   const requestedCycle = (params.cycle ?? '').toUpperCase() as BillingCycleCode;
   const initialCycle: BillingCycleCode = BILLING_CYCLE_CODES.includes(requestedCycle) ? requestedCycle : 'MONTHLY';
@@ -66,6 +77,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
       taxPercent={taxPercent}
       gateways={gateways}
       viewer={viewerData}
+      tiers={tiers}
       key={viewer?.id ?? 'guest'}
     />
   );

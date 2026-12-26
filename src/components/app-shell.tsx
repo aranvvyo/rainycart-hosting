@@ -25,6 +25,8 @@ export interface ShellNavItem {
   icon: LucideIcon;
   exact?: boolean;
   badge?: string | number;
+  /** Special action instead of navigation, for example signing out. */
+  action?: 'logout';
 }
 
 export interface ShellNavGroup {
@@ -186,21 +188,13 @@ export function AppShell({
               {group.items.map((item) => {
                 const active = isActive(pathname, item);
                 const Icon = item.icon;
-                return (
-                  <Link
-                    key={item.href + item.label}
-                    href={item.href}
-                    data-active={active ? 'true' : undefined}
-                    title={collapsed && !mobile ? item.label : undefined}
-                    onClick={() => mobile && setMobileOpen(false)}
-                    className={cn(
-                      'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors duration-200 motion-safe:active:scale-[0.98]',
-                      collapsed && !mobile ? 'justify-center px-2' : '',
-                      active
-                        ? 'text-brand-ink'
-                        : 'text-muted hover:bg-elevated hover:text-ink'
-                    )}
-                  >
+                const itemClass = cn(
+                  'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors duration-200 motion-safe:active:scale-[0.98]',
+                  collapsed && !mobile ? 'justify-center px-2' : '',
+                  active ? 'text-brand-ink' : 'text-muted hover:bg-elevated hover:text-ink'
+                );
+                const inner = (
+                  <>
                     <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={active ? 2.3 : 1.9} />
                     {!(collapsed && !mobile) && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
                     {!(collapsed && !mobile) && item.badge !== undefined && item.badge !== 0 && (
@@ -211,6 +205,31 @@ export function AppShell({
                     {collapsed && !mobile && item.badge !== undefined && item.badge !== 0 && (
                       <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-brand" />
                     )}
+                  </>
+                );
+                if (item.action === 'logout') {
+                  return (
+                    <button
+                      key={item.href + item.label}
+                      type="button"
+                      title={collapsed && !mobile ? item.label : undefined}
+                      onClick={() => void signOut()}
+                      className={cn(itemClass, 'w-full text-left hover:text-danger')}
+                    >
+                      {inner}
+                    </button>
+                  );
+                }
+                return (
+                  <Link
+                    key={item.href + item.label}
+                    href={item.href}
+                    data-active={active ? 'true' : undefined}
+                    title={collapsed && !mobile ? item.label : undefined}
+                    onClick={() => mobile && setMobileOpen(false)}
+                    className={itemClass}
+                  >
+                    {inner}
                   </Link>
                 );
               })}
@@ -277,7 +296,7 @@ export function AppShell({
   );
 
   return (
-    <div className="min-h-screen bg-bg">
+    <div className="nexus min-h-screen bg-bg">
       {/* Desktop sidebar */}
       <aside
         className={cn(

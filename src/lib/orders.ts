@@ -11,6 +11,8 @@ import {
 } from './constants';
 import { getEffectiveRates, getEffectiveRate } from './currency';
 import { getTaxPercent } from './settings';
+import { getPricingTierConfig } from './pricing-tiers-server';
+import { tierEligibility, type TierEligibilityContext } from './pricing-tiers';
 import {
   calculateQuote,
   PricingError,
@@ -58,6 +60,8 @@ export interface CreateOrderParams {
   operatingSystem?: string | null;
   gameVersion?: string | null;
   couponCode?: string | null;
+  /** Selected pricing profile. Resolved and validated on the server. */
+  tierId?: string | null;
   resellerId?: string | null;
   wholesaleDiscountPercent?: number;
   customerEmail?: string | null;
@@ -82,6 +86,38 @@ function couponToPricing(coupon: {
   };
 }
 
+/**
+ * Loads a customer's real eligibility signals for pricing profiles.
+ * Used by both the checkout page (display) and the server quote/order (enforcement).
+ */
+export async function getTierEligibilityContext(userId?: string | null): Promise<TierEligibilityContext> {
+  if (!userId) return { loggedIn: false, emailVerified: false, paidOrders: 0, spentUsd: 0, isReseller: false };
+  const [user, paidOrders, payments, reseller] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId }, select: { emailVerifiedAt: true } }),
+    prisma.order.count({ where: { userId, status: { in: ['PAID', 'PROVISIONING', 'ACTIVE', 'SUSPENDED', 'EXPIRED'] } } }),
+    prisma.payment.aggregate({ where: { userId, status: 'SUCCESS' }, _sum: { baseCurrencyAmount: true } }),
+    prisma.reseller.findUnique({ where: { userId }, select: { status: true } }),
+  ]);
+  return {
+    loggedIn: true,
+    emailVerified: Boolean(user?.emailVerifiedAt),
+    paidOrders,
+    spentUsd: Number(payments._sum.baseCurrencyAmount ?? 0),
+    isReseller: reseller?.status === 'ACTIVE',
+  };
+}
+
+/** Server-side resolution of a pricing profile: exists, active, eligible. Never trusts a client price. */
+export async function resolveSelectedTier(tierId: string | null | undefined, ctx: TierEligibilityContext): Promise<{ id: string; name: string; multiplier: number } | null> {
+  if (!tierId) return null;
+  const config = await getPricingTierConfig();
+  const tier = config.tiers.find((item) => item.id === tierId);
+  if (!tier) throw new PricingError('This pricing profile does not exist.');
+  const eligibility = tierEligibility(tier, ctx);
+  if (!eligibility.eligible) throw new PricingError(eligibility.reason ?? 'This pricing profile is not available for your account.');
+  return { id: tier.id, name: tier.name, multiplier: tier.multiplier };
+}
+
 /** Recomputes the full quote on the server with current prices, FX and coupon rules. */
 export async function quoteForCheckout(params: {
   productSlug: string;
@@ -91,9 +127,10 @@ export async function quoteForCheckout(params: {
   currency: CurrencyCode;
   couponCode?: string | null;
   wholesaleDiscountPercent?: number;
+  tierId?: string | null;
   userId?: string | null;
 }): Promise<{ quote: Quote; locationOptions: string[]; osOptions: string[]; productName: string; appliedCoupon: PricingCoupon | null }> {
-  const [product, rates, taxPercent] = await Promise.all([
+  const [product, rates, taxPercent, tierCtx] = await Promise.all([
     prisma.product.findFirst({
       where: { slug: params.productSlug, isActive: true },
       include: {
@@ -103,10 +140,12 @@ export async function quoteForCheckout(params: {
     }),
     getEffectiveRates(),
     getTaxPercent(),
+    getTierEligibilityContext(params.userId),
   ]);
   if (!product) throw new PricingError('This product is not available.');
   if (!ALL_BILLING_CYCLE_CODES.includes(params.billingCycle)) throw new PricingError('Invalid billing cycle.');
   if (!(params.currency in rates.rates)) throw new PricingError('Unsupported currency.');
+  const tier = await resolveSelectedTier(params.tierId, tierCtx);
 
   let coupon: PricingCoupon | null = null;
   if (params.couponCode?.trim()) {
@@ -135,6 +174,7 @@ export async function quoteForCheckout(params: {
     taxPercent,
     coupon,
     wholesaleDiscountPercent: params.wholesaleDiscountPercent,
+    tier,
   });
   return {
     quote,
@@ -169,6 +209,9 @@ export async function createOrder(params: CreateOrderParams) {
 
   const taxPercent = await getTaxPercent();
   const rate = await getEffectiveRates();
+  const tierCtx = await getTierEligibilityContext(user.id);
+  if (params.resellerId) tierCtx.isReseller = true;
+  const tier = await resolveSelectedTier(params.tierId, tierCtx);
 
   const created = await prisma.$transaction(async (tx) => {
     const product = await tx.product.findFirst({
@@ -223,6 +266,7 @@ export async function createOrder(params: CreateOrderParams) {
       taxPercent,
       coupon: couponRow ? couponToPricing(couponRow) : null,
       wholesaleDiscountPercent: params.wholesaleDiscountPercent,
+      tier,
     });
 
     if (couponRow) {

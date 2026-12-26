@@ -14,6 +14,7 @@ const schema = z.object({
   billingCycle: z.enum(ALL_BILLING_CYCLE_CODES as [string, ...string[]]),
   currency: z.enum(CURRENCY_CODES as [string, ...string[]]),
   couponCode: z.string().trim().max(40).optional().nullable(),
+  tierId: z.string().trim().max(40).optional().nullable(),
 });
 
 export async function POST(request: NextRequest) {
@@ -32,6 +33,7 @@ export async function POST(request: NextRequest) {
       billingCycle: parsed.data.billingCycle as 'MONTHLY',
       currency: parsed.data.currency as 'USD',
       couponCode: parsed.data.couponCode,
+      tierId: parsed.data.tierId,
       userId: viewer?.id ?? null,
     });
     return ok(result);

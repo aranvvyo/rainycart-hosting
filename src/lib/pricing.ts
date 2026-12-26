@@ -53,6 +53,8 @@ export interface PricingInput {
   taxPercent?: number;
   coupon?: PricingCoupon | null;
   wholesaleDiscountPercent?: number;
+  /** Resolved server-side pricing profile. The browser never supplies the multiplier. */
+  tier?: { id: string; name: string; multiplier: number } | null;
 }
 
 export interface QuoteLine {
@@ -93,6 +95,13 @@ export interface Quote {
   couponCode: string | null;
   lines: QuoteLine[];
   currencyChanged?: boolean;
+  tierId: string | null;
+  tierName: string | null;
+  tierMultiplier: number;
+  originalBaseMonthlyUsd: number;
+  originalSubtotal: number;
+  tierSaving: number;
+  tierSavingBaseUsd: number;
 }
 
 export class PricingError extends Error {
@@ -175,10 +184,16 @@ export function calculateQuote(input: PricingInput): Quote {
   const cycleDiscountPercent = Math.min(90, Math.max(0, Number(product.billingDiscounts?.[billingCycle] ?? 0)));
   const wholesale = Math.min(90, Math.max(0, Number(input.wholesaleDiscountPercent ?? 0)));
   const baseMonthlyUsd = roundMoney(product.basePriceUsd + config.priceDeltaUsd);
-  const serviceBase = baseMonthlyUsd * months * (1 - cycleDiscountPercent / 100) * (1 - wholesale / 100);
+  const tierMultiplier = input.tier && Number.isFinite(input.tier.multiplier) && input.tier.multiplier > 0 && input.tier.multiplier <= 5 ? input.tier.multiplier : 1;
+  const originalMonthlyUsd = baseMonthlyUsd;
+  const tieredMonthlyUsd = roundMoney(baseMonthlyUsd * tierMultiplier);
+  const originalServiceBase = originalMonthlyUsd * months * (1 - cycleDiscountPercent / 100) * (1 - wholesale / 100);
+  const serviceBase = tieredMonthlyUsd * months * (1 - cycleDiscountPercent / 100) * (1 - wholesale / 100);
   const addonsBase = selectedAddons.reduce((sum, addon) => sum + addon.priceUsd * months, 0);
   const setupUsd = product.setupFeeUsd;
   const baseSubtotalUsd = roundMoney(serviceBase + addonsBase + setupUsd);
+  const tierSavingBaseUsd = roundMoney(originalServiceBase - serviceBase);
+  const originalSubtotal = roundMoney(originalServiceBase + addonsBase + setupUsd) * rate;
 
   let baseDiscountUsd = 0;
   let couponCode: string | null = null;
@@ -204,7 +219,7 @@ export function calculateQuote(input: PricingInput): Quote {
   const lines: QuoteLine[] = [
     {
       label: `${product.name} — ${config.name}`,
-      detail: `${BILLING_CYCLES[billingCycle].label}${cycleDiscountPercent > 0 ? ` · ${cycleDiscountPercent}% cycle discount` : ''}${wholesale > 0 ? ` · ${wholesale}% reseller discount` : ''}`,
+      detail: `${BILLING_CYCLES[billingCycle].label}${cycleDiscountPercent > 0 ? ` · ${cycleDiscountPercent}% cycle discount` : ''}${wholesale > 0 ? ` · ${wholesale}% reseller discount` : ''}${input.tier ? ` · ${input.tier.name} pricing` : ''}`,
       baseUsd: roundMoney(serviceBase),
       amount: roundMoney(serviceBase * rate),
     },
@@ -249,5 +264,12 @@ export function calculateQuote(input: PricingInput): Quote {
     cycleDiscountPercent,
     couponCode,
     lines,
+    tierId: input.tier?.id ?? null,
+    tierName: input.tier?.name ?? null,
+    tierMultiplier,
+    originalBaseMonthlyUsd: roundMoney(originalMonthlyUsd),
+    originalSubtotal,
+    tierSaving: roundMoney(tierSavingBaseUsd * rate),
+    tierSavingBaseUsd,
   };
 }

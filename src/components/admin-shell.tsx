@@ -15,6 +15,8 @@ const groups: (ShellNavGroup & { items: (ShellNavItem & { perm?: string })[] })[
       { href: '/admin/team', label: 'Team & Access', icon: UserCog, perm: 'admins.manage' },
       { href: '/admin/orders', label: 'Orders', icon: Boxes, perm: 'orders.manage' },
       { href: '/admin/products', label: 'Products', icon: Package, perm: 'products.manage' },
+      { href: '/admin/pricing', label: 'Pricing Profiles', icon: BadgePercent, perm: 'settings.manage' },
+      { href: '/admin/homepage', label: 'Homepage & SEO', icon: Globe2, perm: 'settings.manage' },
     ],
   },
   {

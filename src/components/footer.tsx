@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ArrowUpRight, Mail } from 'lucide-react';
 import { Logo } from '@/components/logo';
+import { getHomepageContent } from '@/lib/homepage-server';
 
 const COLUMNS: { title: string; links: { label: string; href: string }[] }[] = [
   {
@@ -45,7 +46,8 @@ const COLUMNS: { title: string; links: { label: string; href: string }[] }[] = [
   },
 ];
 
-export function Footer() {
+export async function Footer() {
+  const content = await getHomepageContent().catch(() => null);
   return (
     <footer className="relative mt-24 border-t border-line bg-surface/60">
       <div className="container-x py-14 sm:py-16">
@@ -53,7 +55,7 @@ export function Footer() {
           <div className="max-w-sm">
             <Logo />
             <p className="mt-5 text-sm leading-relaxed text-muted">
-              Premium VPS, Windows RDP and Pterodactyl game server hosting. Built for people who want fast infrastructure, honest pricing and a dashboard that gets out of the way.
+              {content?.footerBlurb ?? 'Premium VPS, RDP and game server hosting built for speed, security and honest pricing.'}
             </p>
             <div className="mt-6 flex flex-wrap items-center gap-2 text-[11px] font-bold text-muted">
               <span className="rounded-lg border border-line bg-card px-2.5 py-1.5">UPI</span>
@@ -61,8 +63,8 @@ export function Footer() {
               <span className="rounded-lg border border-line bg-card px-2.5 py-1.5">Wallet</span>
               <span className="rounded-lg border border-line bg-card px-2.5 py-1.5">USD · EUR · INR · PKR · BDT</span>
             </div>
-            <a href="mailto:support@swappy.host" className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-muted transition hover:text-ink">
-              <Mail className="h-4 w-4" /> support@swappy.host
+            <a href={`mailto:${content?.contactEmail ?? 'support@rainycart.host'}`} className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-muted transition hover:text-ink">
+              <Mail className="h-4 w-4" /> {content?.contactEmail ?? 'support@rainycart.host'}
             </a>
           </div>
           <div className="grid grid-cols-2 gap-8 sm:grid-cols-4">

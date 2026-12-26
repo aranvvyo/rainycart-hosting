@@ -27,6 +27,10 @@ import { enqueueEmail } from '@/lib/email-queue';
 import { refundEmail, refundRejectedEmail, ticketReplyEmail, walletEmail, withdrawalUpdateEmail } from '@/lib/email-templates';
 import { processRefundRequest, RefundError } from '@/lib/refunds';
 import { AdminTeamError, createAdminInvite } from '@/lib/admin-team';
+import { getPricingTierConfig } from '@/lib/pricing-tiers-server';
+import { sanitizeTierConfig, PRICING_TIER_IDS } from '@/lib/pricing-tiers';
+import { getHomepageContent } from '@/lib/homepage-server';
+import { sanitizeHomepageContent } from '@/lib/homepage';
 import { parseTicketAttachment } from '@/lib/ticket-files';
 
 export const dynamic = 'force-dynamic';
@@ -44,6 +48,8 @@ const PERMISSION_FOR: Record<string, PermissionKey> = {
   jobs: 'logs.view', webhooks: 'logs.view', 'audit-logs': 'logs.view', 'api-logs': 'logs.view', logs: 'logs.view',
   reports: 'reports.view', withdrawals: 'wallets.manage', 'reseller-keys': 'resellers.manage', cron: 'logs.view',
   diagnostics: 'settings.manage',
+  pricing: 'settings.manage',
+  homepage: 'settings.manage',
 };
 
 function guard(user: AuthUser, segment: string) {
@@ -60,6 +66,10 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ pa
   if (denied) return denied;
 
   switch (path[0]) {
+    case 'pricing':
+      return ok(await getPricingTierConfig());
+    case 'homepage':
+      return ok(await getHomepageContent());
     case 'admins': {
       const [staff, invites, roles, loginEvents] = await Promise.all([
         prisma.user.findMany({ where: { role: { isStaff: true } }, orderBy: { createdAt: 'asc' }, select: { id: true, name: true, email: true, status: true, twoFactorEnabled: true, lastLoginAt: true, createdAt: true, role: { select: { id: true, key: true, name: true } }, _count: { select: { sessions: true } } } }),
@@ -839,6 +849,60 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ p
       const ticket = await prisma.supportTicket.update({ where: { id }, data: parsed.data });
       await audit({ userId: user.id, action: 'ticket.updated', entity: 'SupportTicket', entityId: id, metadata: parsed.data, ip });
       return ok(ticket);
+    }
+    if (seg === 'pricing' && path.length === 1) {
+      const tierSchema = z.object({
+        id: z.enum(PRICING_TIER_IDS),
+        name: z.string().trim().min(2).max(40),
+        description: z.string().trim().max(240),
+        multiplier: z.number().min(0.5).max(3),
+        color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a hex colour like #37e08a.'),
+        benefits: z.array(z.string().trim().max(120)).max(8),
+        featureLimits: z.array(z.string().trim().max(120)).max(8),
+        minOrders: z.number().int().min(0).max(100000),
+        minSpentUsd: z.number().min(0).max(10_000_000),
+        requiresVerified: z.boolean(),
+        resellerOnly: z.boolean(),
+        active: z.boolean(),
+      });
+      const parsed = z
+        .object({ tiers: z.array(tierSchema).length(5), minMultiplier: z.number().min(0.5).max(1), maxMultiplier: z.number().min(1).max(3) })
+        .refine((data) => data.minMultiplier <= data.maxMultiplier, 'Minimum multiplier must not exceed the maximum.')
+        .refine((data) => new Set(data.tiers.map((tier) => tier.id)).size === 5, 'All five pricing tiers are required.')
+        .refine((data) => data.tiers.every((tier) => tier.multiplier >= data.minMultiplier && tier.multiplier <= data.maxMultiplier), 'Each tier multiplier must stay inside the allowed minimum and maximum.')
+        .safeParse(body);
+      if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the pricing tier values.', 422);
+      const config = sanitizeTierConfig(parsed.data);
+      await setSetting('pricing.tiers', config);
+      await audit({ userId: user.id, action: 'pricing.tiers_updated', entity: 'Settings', entityId: 'pricing.tiers', metadata: { multipliers: config.tiers.map((tier) => ({ id: tier.id, multiplier: tier.multiplier, active: tier.active })) }, ip });
+      return ok(config);
+    }
+    if (seg === 'homepage' && path.length === 1) {
+      const parsed = z
+        .object({
+          announcement: z.string().trim().max(200),
+          announcementHref: z.string().trim().max(300),
+          heroEyebrow: z.string().trim().max(120),
+          heroTitle: z.string().trim().max(120),
+          heroHighlight: z.string().trim().max(120),
+          heroDescription: z.string().trim().max(600),
+          primaryCtaLabel: z.string().trim().max(40),
+          primaryCtaHref: z.string().trim().max(300),
+          secondaryCtaLabel: z.string().trim().max(40),
+          secondaryCtaHref: z.string().trim().max(300),
+          seoTitle: z.string().trim().max(70),
+          seoDescription: z.string().trim().max(180),
+          contactEmail: z.string().trim().email().max(120),
+          footerBlurb: z.string().trim().max(300),
+        })
+        .partial()
+        .safeParse(body);
+      if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the homepage fields.', 422);
+      const current = await getHomepageContent();
+      const next = sanitizeHomepageContent({ ...current, ...parsed.data });
+      await setSetting('homepage', next);
+      await audit({ userId: user.id, action: 'homepage.updated', entity: 'Settings', entityId: 'homepage', metadata: { keys: Object.keys(parsed.data) }, ip });
+      return ok(next);
     }
     if (seg === 'settings' && path.length === 1) {
       const parsed = z.object({

@@ -18,6 +18,7 @@ const schema = z.object({
   operatingSystem: z.string().max(120).optional().nullable(),
   gameVersion: z.string().trim().max(30).optional().nullable(),
   couponCode: z.string().trim().max(40).optional().nullable(),
+  tierId: z.string().trim().max(40).optional().nullable(),
   idempotencyKey: z.string().min(8).max(100).optional().nullable(),
 });
 
@@ -62,6 +63,7 @@ export async function POST(request: NextRequest) {
       operatingSystem: parsed.data.operatingSystem,
       gameVersion: parsed.data.gameVersion,
       couponCode: parsed.data.couponCode,
+      tierId: parsed.data.tierId,
       idempotencyKey: parsed.data.idempotencyKey,
       ip: getClientIp(request),
       requireEmailVerified: true,

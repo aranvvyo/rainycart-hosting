@@ -17,6 +17,7 @@ import {
   LayoutDashboard,
   LifeBuoy,
   ListOrdered,
+  LogOut,
   Monitor,
   PlusCircle,
   ReceiptText,
@@ -38,17 +39,16 @@ const customerNav: ShellNavGroup[] = [
     items: [
       { href: '/dashboard', label: 'Overview', icon: LayoutDashboard, exact: true },
       { href: '/dashboard/services', label: 'My Services', icon: Server },
-      { href: '/pricing', label: 'Order New Service', icon: PlusCircle },
-      { href: '/dashboard/vps-rdp', label: 'VPS / RDP', icon: Monitor },
-      { href: '/dashboard/game-servers', label: 'Game Servers', icon: Gamepad2 },
+      { href: '/pricing', label: 'Order Services', icon: PlusCircle },
+      { href: '/dashboard/orders', label: 'My Orders', icon: ListOrdered },
     ],
   },
   {
     title: 'Billing',
     items: [
-      { href: '/dashboard/invoices', label: 'Invoices', icon: FileText },
-      { href: '/dashboard/transactions', label: 'Transactions', icon: ReceiptText },
       { href: '/dashboard/wallet', label: 'Wallet', icon: Wallet },
+      { href: '/dashboard/transactions', label: 'Transactions', icon: ReceiptText },
+      { href: '/dashboard/invoices', label: 'Invoices', icon: FileText },
       { href: '/dashboard/renewals', label: 'Renewals', icon: RefreshCw },
     ],
   },
@@ -56,11 +56,20 @@ const customerNav: ShellNavGroup[] = [
     title: 'Account',
     items: [
       { href: '/dashboard/tickets', label: 'Support Tickets', icon: LifeBuoy },
-      { href: '/dashboard/affiliates', label: 'Affiliates', icon: Gift },
-      { href: '/dashboard/api-access', label: 'API Access', icon: KeyRound },
-      { href: '/dashboard/profile', label: 'Profile', icon: User },
+      { href: '/dashboard/affiliates', label: 'Referrals', icon: Gift },
+      { href: '/dashboard/notifications', label: 'Notifications', icon: Bell },
+      { href: '/dashboard/profile', label: 'Profile Settings', icon: User },
       { href: '/dashboard/security', label: 'Security', icon: ShieldCheck },
-      { href: '/dashboard/settings', label: 'Settings', icon: Settings },
+      { href: '/dashboard/settings', label: 'Preferences', icon: Settings },
+    ],
+  },
+  {
+    title: 'More',
+    items: [
+      { href: '/dashboard/vps-rdp', label: 'VPS / RDP', icon: Monitor },
+      { href: '/dashboard/game-servers', label: 'Game Servers', icon: Gamepad2 },
+      { href: '/dashboard/api-access', label: 'API Access', icon: KeyRound },
+      { href: '#logout', label: 'Logout', icon: LogOut, action: 'logout' },
     ],
   },
 ];
@@ -68,7 +77,7 @@ const customerNav: ShellNavGroup[] = [
 const customerBottom: ShellNavItem[] = [
   { href: '/dashboard', label: 'Home', icon: LayoutDashboard, exact: true },
   { href: '/dashboard/services', label: 'Services', icon: Server },
-  { href: '/dashboard/invoices', label: 'Invoices', icon: FileText },
+  { href: '/dashboard/orders', label: 'Orders', icon: ListOrdered },
   { href: '/dashboard/wallet', label: 'Wallet', icon: Wallet },
 ];
 
@@ -87,10 +96,10 @@ export function DashboardShell({
 }) {
   const nav = customerNav.map((group) => ({ ...group, items: [...group.items] }));
   if (isStaff) {
-    nav[2].items.push({ href: '/admin', label: 'Admin Console', icon: ShieldCheck });
+    nav[2].items.splice(nav[2].items.length - 0, 0, { href: '/admin', label: 'Admin Console', icon: ShieldCheck });
   }
   if (isReseller) {
-    nav[2].items.splice(10, 0, { href: '/reseller/dashboard', label: 'Reseller Dashboard', icon: Boxes });
+    nav[2].items.splice(1, 0, { href: '/reseller/dashboard', label: 'Reseller Dashboard', icon: Boxes });
   }
   return (
     <AppShell
@@ -126,4 +135,4 @@ export function DashboardSectionLinks() {
   );
 }
 
-export { Activity, BarChart3, Bell, CreditCard, ListOrdered, Tag, Users };
+export { Activity, BarChart3, Bell, CreditCard, ListOrdered, Tag, Users, LogOut };

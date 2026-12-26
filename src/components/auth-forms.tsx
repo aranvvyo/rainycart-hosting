@@ -341,6 +341,7 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [referral, setReferral] = useState(referralCode ?? '');
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [otp, setOtp] = useState('');
   const [stage, setStage] = useState<'form' | 'otp'>('form');
   const [devOtp, setDevOtp] = useState<string | undefined>();
@@ -363,6 +364,10 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
     setError(null);
     if (stage === 'form' && password !== confirm) {
       setError('The two passwords do not match.');
+      return;
+    }
+    if (stage === 'form' && !acceptedTerms) {
+      setError('Please accept the Terms of Service and Privacy Policy to continue.');
       return;
     }
     setBusy(true);
@@ -502,13 +507,25 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
         <Field label="Referral code (optional)" htmlFor="reg-referral">
           <input id="reg-referral" className="input-base uppercase" placeholder="e.g. AARAV10" value={referral} onChange={(event) => setReferral(event.target.value.toUpperCase())} maxLength={40} disabled={busy} />
         </Field>
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-elevated/40 px-3.5 py-3 text-xs leading-relaxed text-muted">
+          <input
+            type="checkbox"
+            checked={acceptedTerms}
+            onChange={(event) => setAcceptedTerms(event.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 accent-[rgb(var(--brand))]"
+            disabled={busy}
+            required
+          />
+          <span>
+            I agree to the{' '}
+            <Link href="/legal/terms" className="font-semibold text-brand underline underline-offset-2">Terms of Service</Link> and{' '}
+            <Link href="/legal/privacy" className="font-semibold text-brand underline underline-offset-2">Privacy Policy</Link>.
+            Display currency is set to {currency}; you can change it any time.
+          </span>
+        </label>
         <Button type="submit" size="lg" className="w-full" disabled={busy}>
           {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Creating account…</> : <><UserPlus className="h-4 w-4" /> Create account</>}
         </Button>
-        <p className="text-center text-[11px] leading-relaxed text-muted">
-          By creating an account you agree to our <Link href="/legal/terms" className="underline underline-offset-2 hover:text-ink">Terms</Link> and{' '}
-          <Link href="/legal/privacy" className="underline underline-offset-2 hover:text-ink">Privacy Policy</Link>. Display currency is set to {currency}; you can change it any time.
-        </p>
       </form>
     </AuthCard>
   );
