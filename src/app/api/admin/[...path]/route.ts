@@ -55,6 +55,11 @@ const PERMISSION_FOR: Record<string, PermissionKey> = {
 function guard(user: AuthUser, segment: string) {
   const perm = PERMISSION_FOR[segment];
   if (!perm || !can(user, perm)) return fail('You do not have permission for this action.', 403);
+  // Administrator account management is reserved for Super Admins only.
+  // An ordinary Admin can never invite, change or promote to SUPER_ADMIN.
+  if (segment === 'admins' && user.role.key !== 'SUPER_ADMIN') {
+    return fail('Only a Super Admin can manage administrator accounts.', 403);
+  }
   return null;
 }
 
@@ -718,6 +723,9 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ p
       if (parsed.data.roleKey) {
         const role = await prisma.role.findUnique({ where: { key: parsed.data.roleKey } });
         if (!role || !role.isStaff) return fail('That staff role is not available.', 422);
+        if (parsed.data.roleKey === 'SUPER_ADMIN' && user.role.key !== 'SUPER_ADMIN') {
+          return fail('Only a Super Admin can grant the Super Admin role.', 403);
+        }
         if (target.role.key === 'SUPER_ADMIN') {
           const superCount = await prisma.user.count({ where: { role: { key: 'SUPER_ADMIN' }, status: 'ACTIVE' } });
           if (superCount <= 1) return fail('At least one active Super Admin must remain.', 409);

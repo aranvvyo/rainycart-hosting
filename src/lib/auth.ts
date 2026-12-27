@@ -79,7 +79,7 @@ export const getViewer = cache(async (): Promise<AuthUser | null> => getCurrentU
 
 export async function createSession(
   userId: string,
-  meta: { ip?: string | null; userAgent?: string | null } = {}
+  meta: { ip?: string | null; userAgent?: string | null; remember?: boolean } = {}
 ): Promise<{ token: string; expiresAt: Date }> {
   const token = randomToken(32);
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400000);
@@ -99,7 +99,8 @@ export async function createSession(
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
     path: '/',
-    expires: expiresAt,
+    // "Remember me" off keeps a browser-session cookie; the DB session expiry still applies.
+    ...(meta.remember === false ? {} : { expires: expiresAt }),
   });
   return { token, expiresAt };
 }

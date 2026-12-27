@@ -51,6 +51,10 @@ export async function createAdminInvite(input: {
   appUrl: string;
   ip?: string | null;
 }) {
+  const inviter = await prisma.user.findUnique({ where: { id: input.invitedById }, select: { role: { select: { key: true } } } });
+  if (!inviter || inviter.role.key !== 'SUPER_ADMIN') {
+    throw new AdminTeamError('Only a Super Admin can invite administrators.', 403);
+  }
   const email = input.email.trim().toLowerCase();
   const name = input.name.trim();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AdminTeamError('Enter a valid email address.', 422);

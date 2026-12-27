@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import {
@@ -23,13 +23,16 @@ import { CURRENCY_CODES } from '@/lib/constants';
 import { generateTotpSecret, otpauthUrl, totpCode, verifyTotp } from '@/lib/totp';
 import { notify } from '@/lib/notifications';
 import { recordLoginEvent } from '@/lib/admin-team';
+import { loginLockoutRetryAfter } from '@/lib/login-guard';
 import { logError } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
 const emailSchema = z.string().trim().toLowerCase().email().max(200);
 const passwordSchema = z.string().min(PASSWORD_MIN_LENGTH).max(PASSWORD_MAX_LENGTH);
+// LOGIN is accepted by the parser only so the route can return a clear "no longer used" message.
 const purposeSchema = z.enum(['REGISTER', 'LOGIN', 'EMAIL_VERIFY']);
+const OTP_PURPOSES = ['REGISTER', 'EMAIL_VERIFY'] as const;
 
 function appUrl(request: NextRequest): string {
   return (process.env.APP_URL || new URL(request.url).origin).replace(/\/+$/, '');
@@ -163,6 +166,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           .safeParse(await request.json().catch(() => null));
         if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Enter the 6-digit code from your email.', 422);
         const purpose = parsed.data.purpose as OtpPurpose;
+        if (purpose !== 'REGISTER' && purpose !== 'EMAIL_VERIFY') {
+          return fail('Sign-in codes are no longer used. Sign in with your email and password.', 400);
+        }
         const verified = await verifyOtpChallenge({ email: parsed.data.email, purpose, code: parsed.data.code });
         if (!verified.ok) {
           const target = await prisma.user.findUnique({ where: { email: parsed.data.email }, select: { id: true, role: { select: { isStaff: true } } } }).catch(() => null);
@@ -182,17 +188,12 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           await audit({ userId: user.id, action: 'auth.email_verified', entity: 'User', entityId: user.id, ip });
           return ok({ verified: true, redirect: '/dashboard' });
         }
-        if (purpose === 'LOGIN' && user.status === 'PENDING') {
-          // A pending account can complete sign-in only after proving control of the email.
-          await prisma.user.update({ where: { id: user.id }, data: { status: 'ACTIVE', emailVerifiedAt: user.emailVerifiedAt ?? now, lastLoginAt: now } });
-        } else {
-          await prisma.user.update({
-            where: { id: user.id },
-            data: { emailVerifiedAt: user.emailVerifiedAt ?? now, lastLoginAt: now, ...(purpose === 'REGISTER' && user.status === 'PENDING' ? { status: 'ACTIVE' } : {}) },
-          });
-        }
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { emailVerifiedAt: user.emailVerifiedAt ?? now, lastLoginAt: now, ...(purpose === 'REGISTER' && user.status === 'PENDING' ? { status: 'ACTIVE' } : {}) },
+        });
         await createSession(user.id, { ip, userAgent: request.headers.get('user-agent') });
-        await recordLoginEvent({ userId: user.id, email: user.email, actor: user.role.isStaff ? 'ADMIN' : 'CUSTOMER', success: true, reason: purpose === 'LOGIN' ? 'password_plus_otp' : 'otp', ip, userAgent: request.headers.get('user-agent') });
+        await recordLoginEvent({ userId: user.id, email: user.email, actor: user.role.isStaff ? 'ADMIN' : 'CUSTOMER', success: true, reason: 'otp', ip, userAgent: request.headers.get('user-agent') });
         await audit({ userId: user.id, action: purpose === 'REGISTER' ? 'auth.register_verified' : 'auth.login_verified', entity: 'User', entityId: user.id, ip });
         if (purpose === 'REGISTER') {
           await notify(user.id, { title: 'Welcome to Swappy', body: 'Your email is verified. You can now order servers and top up your wallet.', type: 'SUCCESS', link: '/dashboard' });
@@ -207,12 +208,16 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
       case 'resend-otp': {
         const limited = await rateLimit(`resend-otp:${ip}`, 10, 15 * 60 * 1000);
         if (!limited.allowed) return tooMany(limited.retryAfter);
+        const rawBody = (await request.json().catch(() => null)) as { purpose?: unknown } | null;
+        if (rawBody?.purpose === 'LOGIN') {
+          return fail('Sign-in codes are no longer used. Sign in with your email and password.', 400);
+        }
         const parsed = z
-          .object({ email: emailSchema, purpose: z.enum(['REGISTER', 'LOGIN']), staffOnly: z.boolean().optional() })
-          .safeParse(await request.json().catch(() => null));
+          .object({ email: emailSchema, purpose: z.enum(OTP_PURPOSES) })
+          .safeParse(rawBody);
         if (!parsed.success) return fail('Enter a valid email address.', 422);
         const user = await prisma.user.findUnique({ where: { email: parsed.data.email }, include: { role: true } });
-        if (!user || user.status === 'SUSPENDED' || (parsed.data.staffOnly && !user.role.isStaff)) {
+        if (!user || user.status === 'SUSPENDED') {
           // Same shape as the normal cooldown response to prevent account enumeration.
           return ok({ otpRequired: true, sent: false, expiresInSeconds: otpConfig().expirySeconds, cooldown: true, retryAfterSeconds: otpConfig().resendCooldownSeconds });
         }
@@ -228,19 +233,39 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
       case 'login': {
         const body = await request.json().catch(() => null);
         const parsed = z
-          .object({ email: emailSchema, password: z.string().min(1).max(200), token: z.string().trim().optional().nullable(), staffOnly: z.boolean().optional() })
+          .object({
+            email: emailSchema,
+            password: z.string().min(1).max(200),
+            token: z.string().trim().optional().nullable(),
+            staffOnly: z.boolean().optional(),
+            remember: z.boolean().optional(),
+          })
           .safeParse(body);
         if (!parsed.success) return fail('Enter your email and password.', 422);
         const limited = await rateLimit(`login:${ip}:${parsed.data.email}`, 10, 15 * 60 * 1000);
         if (!limited.allowed) return tooMany(limited.retryAfter);
+        const userAgent = request.headers.get('user-agent');
+        // Account lockout applies across IPs so rotating IPs cannot brute-force one account.
+        const lockoutRetry = await loginLockoutRetryAfter(parsed.data.email);
+        if (lockoutRetry !== null) {
+          await audit({ action: 'auth.login_locked', entity: 'User', metadata: { staffOnly: Boolean(parsed.data.staffOnly) }, ip });
+          return NextResponse.json(
+            { ok: false, error: 'Too many failed sign-in attempts. Please wait a few minutes and try again.', retryAfterSeconds: lockoutRetry },
+            { status: 429, headers: { 'Retry-After': String(lockoutRetry) } }
+          );
+        }
         const user = await prisma.user.findUnique({ where: { email: parsed.data.email }, include: { role: true } });
         const valid = user ? await verifyPassword(parsed.data.password, user.passwordHash) : false;
         if (!user || !valid || (parsed.data.staffOnly && !user.role.isStaff)) {
           await audit({ userId: user?.id ?? null, action: 'auth.login_failed', entity: 'User', entityId: user?.id ?? null, metadata: { staffOnly: Boolean(parsed.data.staffOnly) }, ip });
-          await recordLoginEvent({ userId: user?.id ?? null, email: parsed.data.email, actor: user?.role.isStaff ? 'ADMIN' : 'CUSTOMER', success: false, reason: parsed.data.staffOnly && user && valid ? 'not_staff' : 'invalid_credentials', ip, userAgent: request.headers.get('user-agent') });
+          await recordLoginEvent({ userId: user?.id ?? null, email: parsed.data.email, actor: user?.role.isStaff ? 'ADMIN' : 'CUSTOMER', success: false, reason: parsed.data.staffOnly && user && valid ? 'not_staff' : 'invalid_credentials', ip, userAgent });
           return fail('Email or password is incorrect.', 401);
         }
-        if (user.status === 'SUSPENDED') return fail('This account is suspended. Contact support for help.', 403);
+        if (user.status === 'SUSPENDED') {
+          await recordLoginEvent({ userId: user.id, email: user.email, actor: user.role.isStaff ? 'ADMIN' : 'CUSTOMER', success: false, reason: 'suspended', ip, userAgent });
+          return fail('This account is suspended. Contact support for help.', 403);
+        }
+        if (user.status === 'PENDING') return fail('Verify your email address before signing in.', 403);
         if (user.twoFactorEnabled) {
           if (!parsed.data.token) return fail('Enter the 6-digit code from your authenticator app.', 401, { requires2FA: true });
           let secret: string;
@@ -251,7 +276,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           }
           if (!verifyTotp(secret, parsed.data.token)) {
             await audit({ userId: user.id, action: 'auth.2fa_failed', entity: 'User', entityId: user.id, ip });
-            await recordLoginEvent({ userId: user.id, email: user.email, actor: user.role.isStaff ? 'ADMIN' : 'CUSTOMER', success: false, reason: 'invalid_2fa', ip, userAgent: request.headers.get('user-agent') });
+            await recordLoginEvent({ userId: user.id, email: user.email, actor: user.role.isStaff ? 'ADMIN' : 'CUSTOMER', success: false, reason: 'invalid_2fa', ip, userAgent });
             return fail('That authentication code is not valid.', 401, { requires2FA: true });
           }
         }
@@ -259,9 +284,15 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         if (passwordNeedsRehash(user.passwordHash)) {
           await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(parsed.data.password) } }).catch(() => null);
         }
-        const otp = await createOtpChallenge({ email: user.email, userId: user.id, purpose: 'LOGIN', ip });
-        if (otpDeliveryFailed(otp)) return fail('We could not send your sign-in code right now. Please try again shortly.', 502);
-        return ok({ email: user.email, userId: user.id, ...otpResponse(otp) });
+        const now = new Date();
+        await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: now } });
+        // Password-only sign-in: create the HTTP-only session directly. No email OTP is sent or required.
+        await createSession(user.id, { ip, userAgent, remember: parsed.data.remember !== false });
+        const redirect = user.role.isStaff ? '/admin' : '/dashboard';
+        await recordLoginEvent({ userId: user.id, email: user.email, actor: user.role.isStaff ? 'ADMIN' : 'CUSTOMER', success: true, reason: 'password', ip, userAgent });
+        await audit({ userId: user.id, action: 'auth.login', entity: 'User', entityId: user.id, metadata: { staffOnly: Boolean(parsed.data.staffOnly), role: user.role.key, remember: parsed.data.remember !== false }, ip });
+        await enqueueEmail({ to: user.email, content: newLoginEmail({ ip, time: now }), idempotencyKey: `login:${user.id}:${Date.now()}` });
+        return ok({ user: { id: user.id, name: user.name, email: user.email, role: user.role.key }, redirect });
       }
 
       case 'logout': {

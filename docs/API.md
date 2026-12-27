@@ -17,9 +17,9 @@ Errors use:
 ### Customer / admin sessions (cookie)
 
 - `POST /api/auth/register` — body `{ "name", "email", "password" }`. Creates a `PENDING` account and sends a 6-digit email OTP. No session is created until verification.
-- `POST /api/auth/verify-otp` — body `{ "email", "code", "purpose": "REGISTER" | "LOGIN" | "EMAIL_VERIFY" }`. Consumes the OTP once. `REGISTER` activates the account and sets the HTTP-only `rc_session` cookie.
-- `POST /api/auth/resend-otp` — body `{ "email", "purpose" }`. Respects the resend cooldown and IP/account rate limits.
-- `POST /api/auth/login` — body `{ "email", "password", "otp"? , "token"? }`. Password is checked first (Argon2id; legacy bcrypt rehashes). Without `otp`, the API sends a login OTP and returns `{ otpRequired: true }`. With a valid OTP it sets the `rc_session` cookie. TOTP is still required when 2FA is enabled. Mutations must send an `Origin` (or `Referer`) matching `APP_URL`/host (CSRF check).
+- `POST /api/auth/verify-otp` — body `{ "email", "code", "purpose": "REGISTER" | "EMAIL_VERIFY" }`. Consumes the OTP once. `REGISTER` activates the account and sets the HTTP-only `rc_session` cookie. `LOGIN` codes are no longer accepted.
+- `POST /api/auth/resend-otp` — body `{ "email", "purpose": "REGISTER" }`. Respects the resend cooldown and IP/account rate limits. `LOGIN` codes are no longer accepted.
+- `POST /api/auth/login` — body `{ "email", "password", "token"?, "remember"?, "staffOnly"? }`. Password only (Argon2id; legacy bcrypt rehashes). Sets the HTTP-only `rc_session` cookie directly and returns `{ user, redirect }` (`/admin` for staff, `/dashboard` for customers). No email OTP is sent or required. TOTP is still required when 2FA is enabled. Failed attempts are rate-limited and 5 failures in 15 minutes lock the account temporarily. Mutations must send an `Origin` (or `Referer`) matching `APP_URL`/host (CSRF check).
 - `POST /api/auth/logout`, `/api/auth/resend-verification`, `/api/auth/forgot-password`, `/api/auth/reset-password`, `/api/auth/2fa/setup`, `/api/auth/2fa/enable`, `/api/auth/2fa/disable`. `/api/auth/resend-verification` sends an `EMAIL_VERIFY` OTP and returns `{ email, sent, cooldown, devOtp? }`.
 - `PATCH /api/account/preferences`, `POST /api/account/password`, `GET/DELETE /api/account/sessions`.
 

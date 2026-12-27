@@ -1,111 +1,109 @@
 import Link from 'next/link';
-import { ArrowLeft, Menu } from 'lucide-react';
-import { GlobeScene } from '@/components/globe-scene';
+import { ArrowLeft, Sparkles } from 'lucide-react';
 import { LogoMark } from '@/components/logo';
-import { getStorefrontSummary } from '@/lib/catalog';
 
 /**
- * Authentication shell in the dark sphere style:
- * top bar with Back + menu, left "LET'S CONNECT / WITH OUR SPHERE" form column,
- * right dotted globe scene, and a copyright footer. Always dark via .auth-shell.
+ * Premium black / emerald authentication shell:
+ * left brand panel with the "LET'S CONNECT / WITH OUR SPHERE / ECOSYSTEM" headline
+ * and giant SPHERE watermark, right glass form column. Always dark via .auth-shell.
  */
-export default async function AuthLayout({ children }: { children: React.ReactNode }) {
-  let locations: string[] = [];
-  try {
-    locations = (await getStorefrontSummary()).locations;
-  } catch {
-    locations = [];
-  }
-
+export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="auth-shell relative flex min-h-screen flex-col overflow-hidden bg-[#0A1115] text-ink">
-      {/* Atmospheric background */}
+    <div className="auth-shell auth-scene relative flex min-h-screen flex-col overflow-hidden bg-[#0A1115] text-ink">
+      {/* Cinematic animated background */}
       <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_76%_46%,rgba(0,155,129,0.20),transparent_52%)]" />
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_8%_10%,rgba(0,187,149,0.08),transparent_38%)]" />
+        <div className="absolute inset-0 bg-[radial-gradient(120%_90%_at_16%_8%,rgba(0,187,149,0.16),transparent_46%),radial-gradient(90%_80%_at_88%_72%,rgba(0,155,129,0.20),transparent_55%),linear-gradient(135deg,#0A1115_0%,#0B1518_48%,#071012_100%)]" />
+        <div className="auth-orb-a absolute -left-28 top-[-12%] h-[460px] w-[460px] rounded-full bg-[radial-gradient(circle_at_35%_30%,rgba(0,187,149,0.34),rgba(0,155,129,0.06)_55%,transparent_72%)] blur-2xl" />
+        <div className="auth-orb-b absolute right-[-10%] bottom-[-20%] h-[600px] w-[600px] rounded-full bg-[radial-gradient(circle_at_50%_40%,rgba(0,187,149,0.22),rgba(0,120,100,0.05)_55%,transparent_74%)] blur-2xl" />
         <div
-          className="absolute inset-0 opacity-[0.12]"
+          className="absolute inset-0 opacity-[0.07]"
           style={{
             backgroundImage:
-              'linear-gradient(to right, rgba(255,255,255,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.06) 1px, transparent 1px)',
-            backgroundSize: '64px 64px',
-            maskImage: 'radial-gradient(ellipse 72% 60% at 55% 45%, black 15%, transparent 78%)',
-            WebkitMaskImage: 'radial-gradient(ellipse 72% 60% at 55% 45%, black 15%, transparent 78%)',
+              'linear-gradient(to right, rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.08) 1px, transparent 1px)',
+            backgroundSize: '58px 58px',
+            maskImage: 'radial-gradient(ellipse 78% 68% at 40% 42%, black 10%, transparent 76%)',
+            WebkitMaskImage: 'radial-gradient(ellipse 78% 68% at 40% 42%, black 10%, transparent 76%)',
           }}
         />
+        {/* Glossy 3D sphere glow */}
+        <div className="absolute left-[7%] top-1/2 hidden h-[360px] w-[360px] -translate-y-1/2 md:block xl:h-[440px] xl:w-[440px]">
+          <div className="absolute inset-0 rounded-full bg-[conic-gradient(from_210deg,rgba(0,187,149,0),rgba(0,187,149,0.3),rgba(255,255,255,0.06),rgba(0,0,0,0.45),rgba(0,187,149,0))] opacity-60 blur-[3px]" />
+          <div className="absolute inset-[11%] rounded-full border border-white/[0.06] bg-[radial-gradient(circle_at_32%_26%,rgba(255,255,255,0.16),rgba(0,187,149,0.1)_32%,rgba(6,18,20,0.92)_68%)] shadow-[inset_-40px_-50px_90px_rgba(0,0,0,0.75),0_60px_120px_-40px_rgba(0,187,149,0.4)]" />
+          <div className="absolute inset-[3%] rounded-full border border-[#00BB95]/15" />
+          <div className="absolute left-[26%] top-[18%] h-10 w-24 -rotate-[28deg] rounded-full bg-white/10 blur-md" />
+        </div>
+        <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-[#050B0D] to-transparent" />
       </div>
 
       {/* Top bar */}
-      <header className="relative z-20 flex h-[72px] shrink-0 items-center justify-between px-5 sm:px-8 lg:px-12">
-        <div className="flex items-center gap-4 sm:gap-6">
-          <Link href="/" className="group inline-flex items-center gap-2.5" aria-label="Swappy Hosting — home">
-            <LogoMark className="transition-transform duration-300 group-hover:-translate-y-0.5" />
-            <span className="flex flex-col leading-none">
-              <span className="font-display text-[16px] font-bold tracking-[-0.03em] text-white">Swappy</span>
-              <span className="mt-1 text-[8px] font-bold uppercase tracking-[0.32em] text-[#7fa79a]">Hosting</span>
-            </span>
-          </Link>
-          <Link href="/" className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-[#cfe9e0] transition hover:border-[#00BB95]/50 hover:text-white">
+      <header className="relative z-20 flex h-[76px] shrink-0 items-center justify-between px-5 sm:px-8 lg:px-12">
+        <Link href="/" className="group inline-flex items-center gap-2.5" aria-label="Swappy Hosting — home">
+          <LogoMark className="transition-transform duration-300 group-hover:-translate-y-0.5" />
+          <span className="flex flex-col leading-none">
+            <span className="font-display text-[16px] font-bold tracking-[-0.03em] text-white">Swappy</span>
+            <span className="mt-1 text-[8px] font-bold uppercase tracking-[0.32em] text-[#7fa79a]">Hosting</span>
+          </span>
+        </Link>
+        <div className="flex items-center gap-3 sm:gap-4">
+          <span className="hidden items-center gap-2 text-[10px] font-bold uppercase tracking-[0.3em] text-[#6fa99d] sm:inline-flex">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#00BB95] shadow-[0_0_10px_2px_rgba(0,187,149,0.6)]" />
+            Ecosystem
+          </span>
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.035] px-3.5 py-1.5 text-xs font-semibold text-[#cfe9e0] transition hover:border-[#00BB95]/50 hover:text-white"
+          >
             <ArrowLeft className="h-3.5 w-3.5" /> Back
           </Link>
         </div>
-        <details className="group relative">
-          <summary className="flex h-10 w-10 cursor-pointer list-none items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-white/85 transition hover:border-[#00BB95]/50 hover:text-white" aria-label="Open menu">
-            <Menu className="h-[18px] w-[18px]" />
-          </summary>
-          <div className="absolute right-0 z-30 mt-2 w-52 rounded-2xl border border-white/10 bg-[#0d191c] p-2 shadow-2xl">
-            {[
-              { href: '/', label: 'Home' },
-              { href: '/products', label: 'Products' },
-              { href: '/pricing', label: 'Pricing' },
-              { href: '/#faq', label: 'Support & FAQ' },
-              { href: '/login', label: 'Sign in' },
-              { href: '/register', label: 'Create account' },
-            ].map((item) => (
-              <Link key={item.href} href={item.href} className="block rounded-xl px-3 py-2 text-sm font-semibold text-[#cfe9e0] transition hover:bg-white/[0.06] hover:text-white">
-                {item.label}
-              </Link>
-            ))}
-          </div>
-        </details>
       </header>
 
-      {/* Main scene */}
-      <main id="main-content" className="relative z-10 mx-auto grid w-full max-w-[1280px] flex-1 grid-cols-1 items-center gap-8 px-5 pb-10 pt-2 sm:px-8 lg:grid-cols-[minmax(0,0.94fr)_minmax(0,1.06fr)] lg:gap-8 lg:px-12">
-        <div className="relative order-2 w-full min-w-0 max-w-[460px] justify-self-center lg:order-1 lg:justify-self-start">
-          <p className="inline-flex items-center gap-2 rounded-full border border-[#00BB95]/25 bg-[#009B81]/10 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.24em] text-[#5ee6cb]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#00BB95]" /> Ecosystem
-          </p>
-          <h1 className="mt-4 break-words font-display text-[31px] font-extrabold leading-[0.98] tracking-[-0.04em] text-white min-[400px]:text-[38px] sm:text-[42px] xl:text-[46px]">
-            LET&apos;S CONNECT
-            <br />
-            <span className="bg-gradient-to-r from-[#00BB95] via-[#47e6c6] to-[#bff8ea] bg-clip-text text-transparent">WITH OUR SPHERE</span>
-          </h1>
-          <p className="mt-4 max-w-md text-sm leading-relaxed text-[#8fa9a8]">
-            One secure account for your VPS, RDP and game servers. Sign in to manage services, invoices, wallet and support in one place.
-          </p>
-          <div className="mt-6 rounded-[26px] border border-white/10 bg-white/[0.03] p-1.5 shadow-[0_40px_90px_-40px_rgba(0,0,0,0.9)] backdrop-blur-xl">
-            <div className="rounded-[22px] bg-[#0d171a] p-1">{children}</div>
+      {/* Main */}
+      <main
+        id="main-content"
+        className="relative z-10 mx-auto grid w-full max-w-[1320px] flex-1 grid-cols-1 items-center gap-10 px-5 pb-8 pt-2 sm:px-8 md:grid-cols-[minmax(0,1.04fr)_minmax(0,0.96fr)] md:gap-12 lg:px-12 lg:gap-16"
+      >
+        {/* Brand panel */}
+        <section className="relative hidden min-h-[600px] min-w-0 flex-col justify-center overflow-hidden md:flex">
+          <div className="relative z-10 max-w-[560px]">
+            <p className="inline-flex items-center gap-2 rounded-full border border-[#00BB95]/25 bg-[#009B81]/10 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.28em] text-[#69e9d0]">
+              <Sparkles className="h-3 w-3" /> Ecosystem
+            </p>
+            <h1 className="mt-6 break-words font-display text-[clamp(34px,4.5vw,56px)] font-extrabold leading-[0.96] tracking-[-0.045em]">
+              <span className="auth-title-gradient block">LET&apos;S CONNECT</span>
+              <span className="mt-1 block text-white">WITH OUR SPHERE</span>
+              <span className="mt-1 block bg-gradient-to-b from-[#aab6b8] to-[#4b5659] bg-clip-text text-transparent">ECOSYSTEM</span>
+            </h1>
+            <p className="mt-9 max-w-[360px] text-[15px] leading-relaxed text-[#8fa9a8] sm:text-base">
+              Seamlessly enhance the future through our sphere technology. One secure account for your servers, billing and support.
+            </p>
           </div>
-        </div>
+          {/* Giant watermark */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-[8%] left-[-3%] select-none bg-gradient-to-b from-white/[0.17] to-white/[0.015] bg-clip-text font-display text-[clamp(150px,20vw,250px)] font-extrabold leading-none tracking-[-0.08em] text-transparent"
+          >
+            SPHERE
+          </span>
+        </section>
 
-        <div className="relative order-1 flex h-[260px] w-full min-w-0 flex-col items-center justify-center overflow-hidden sm:h-[340px] lg:order-2 lg:h-[560px]">
-          <div className="pointer-events-none absolute inset-0 rounded-full bg-[#009B81]/20 blur-[100px]" aria-hidden="true" />
-          <GlobeScene
-            locations={locations}
-            className="relative z-10 h-full w-full"
-            ariaLabel={`Swappy Hosting network globe showing ${locations.length} configured server locations`}
-          />
-          <div className="pointer-events-none relative z-10 -mt-4 max-w-xs text-center lg:absolute lg:bottom-3 lg:left-1/2 lg:mt-0 lg:-translate-x-1/2">
-            <p className="font-display text-sm font-bold tracking-tight text-white/95 sm:text-base">The Future Through Our</p>
-            <p className="text-xs font-bold uppercase tracking-[0.3em] text-[#3fe0c2] sm:text-sm">Sphere Technology</p>
+        {/* Form panel */}
+        <section className="relative w-full min-w-0">
+          {/* Compact mobile brand */}
+          <div className="auth-rise mb-5 text-center md:hidden">
+            <p className="font-display text-[26px] font-extrabold leading-[1.02] tracking-[-0.04em]">
+              <span className="auth-title-gradient">LET&apos;S CONNECT</span>
+              <br />
+              <span className="text-white">WITH OUR SPHERE</span>
+            </p>
+            <p className="mt-1.5 text-[11px] font-semibold uppercase tracking-[0.26em] text-[#6fa99d]">Ecosystem</p>
           </div>
-        </div>
+          <div className="mx-auto w-full max-w-[420px]">{children}</div>
+          <p className="mt-5 text-center text-[11px] text-[#6f8a8c]">
+            Copyright © {new Date().getFullYear()} Swappy Hosting. All Rights Reserved.
+          </p>
+        </section>
       </main>
-
-      <footer className="relative z-10 border-t border-white/[0.06] px-5 py-4 text-center text-[11px] text-[#6f8a8c]">
-        © {new Date().getFullYear()} Swappy Hosting. All rights reserved.
-      </footer>
     </div>
   );
 }

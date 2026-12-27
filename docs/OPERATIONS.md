@@ -27,7 +27,7 @@ Official free-plan limits verified December 2026 from Resend documentation/prici
    - Optional: `OTP_EXPIRY_SECONDS=300`, `OTP_RESEND_COOLDOWN=60`, `OTP_MAX_ATTEMPTS=5`, `OTP_PEPPER=<random secret>`.
 5. Redeploy, sign up with a real mailbox and confirm the code arrives. Until the key is set, development shows a `devOtp` hint; **production never fakes delivery**.
 
-**Flow:** register stores a `PENDING` user + hashed OTP (no session). `verify-otp` consumes the code once, marks the email verified and starts the session. Login checks the password (Argon2id; legacy bcrypt is rehashed on successful login), then requires a fresh email OTP, plus TOTP if 2FA is enabled. OTPs are 6 digits, 5-minute expiry, 60-second resend cooldown, 5 attempts, HMAC-SHA256 hashed with a pepper, single use and row-locked during verification.
+**Flow:** when `SIGNUP_EMAIL_VERIFICATION_ENABLED` is on, register stores a `PENDING` user + hashed OTP (no session) and `verify-otp` consumes the code once, marks the email verified and starts the session. When it is `false`, register creates an `ACTIVE` account with `emailVerifiedAt = null` and sends no code. Sign-in is password only: the server verifies the password (Argon2id; legacy bcrypt is rehashed on successful login) and creates the HTTP-only session directly, with optional TOTP when 2FA is enabled. No email OTP is sent or required at login. OTPs (signup and email-change verification) are 6 digits, 5-minute expiry, 60-second resend cooldown, 5 attempts, HMAC-SHA256 hashed with a pepper, single use and row-locked during verification.
 
 If a provider or deliverability problem appears, check `GET /api/health` → `email.configured` and the structured `email.*` log events (secrets and codes are never logged).
 
@@ -111,7 +111,7 @@ The DB-backed queue (`BackgroundJob`) handles provisioning, email jobs, renewal 
 
 ## 7. Known production limits and remaining credentials
 
-- Resend free tier: 3,000/month and 100/day — OTPs count toward this; upgrade if daily sign-ins exceed it.
+- Resend free tier: 3,000/month and 100/day — signup verification and password reset emails count toward this.
 - Upstash free tier: 500K commands/month; cache + rate limiting share the quota. If exceeded, caching falls back to memory and distributed limits weaken across instances.
 - No live Resend or Upstash credentials were configured in this environment, so live delivery and distributed Redis behaviour are **not verified** here. Automated tests run with Redis absent and email unconfigured (mocked/none), and verify fallback and OTP logic.
 - Production Vercel/Neon settings, DNS verification and secrets must be configured by the account owner. `@rainycart.host` addresses and DB identifiers were preserved because no new domain was confirmed.

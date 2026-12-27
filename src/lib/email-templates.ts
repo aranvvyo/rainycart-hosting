@@ -444,7 +444,7 @@ export function adminInviteEmail(input: { name: string; inviterName: string; rol
       { label: 'Invitation expiry', value: '72 hours' },
     ],
     cta: { label: 'Accept administrator invitation', url: input.link },
-    note: 'This link can be used once. Swappy staff sign-in always requires your password and an email one-time code.',
+    note: 'This link can be used once. After you set your password, sign in at the administrator sign-in page with your email and password. Two-factor authentication is optional in your security settings.',
   });
 }
 

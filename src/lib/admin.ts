@@ -41,12 +41,17 @@ export async function requireAdminPage() {
 }
 
 export function canViewSection(viewer: Awaited<ReturnType<typeof getViewer>>, section: string): boolean {
+  if (!viewer) return false;
   const perm = ADMIN_SECTION_PERMISSIONS[section];
   if (perm === null) return true;
   if (!perm) return false;
+  // Administrator account management is Super Admin only.
+  if (section === 'admins') return viewer.role.key === 'SUPER_ADMIN' && can(viewer, perm);
   return can(viewer, perm);
 }
 
 export function adminPermissions(viewer: NonNullable<Awaited<ReturnType<typeof getViewer>>>): string[] {
-  return viewer.role.key === 'SUPER_ADMIN' ? ['*'] : viewer.role.permissions.map((p) => p.permission.key);
+  if (viewer.role.key === 'SUPER_ADMIN') return ['*'];
+  // Team & Access is hidden and blocked for ordinary Admins even if the legacy permission row exists.
+  return viewer.role.permissions.map((p) => p.permission.key).filter((key) => key !== 'admins.manage');
 }
