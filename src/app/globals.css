@@ -40,6 +40,26 @@
   --info: 96 165 250;
 }
 
+/* Auth pages always use the dark sphere palette, matching the reference screen. */
+.auth-shell {
+  color-scheme: dark;
+  --bg: 10 17 21;
+  --surface: 15 25 29;
+  --card: 17 27 31;
+  --elevated: 23 35 39;
+  --ink: 240 247 245;
+  --muted: 143 166 168;
+  --line: 42 56 60;
+  --brand: 0 187 149;
+  --brand-strong: 0 155 129;
+  --neon: 0 187 149;
+  --brand-soft: 10 46 42;
+  --brand-ink: 2 14 12;
+  --danger: 248 113 113;
+  --warning: 251 191 36;
+  --info: 96 165 250;
+}
+
 * {
   border-color: rgb(var(--line));
 }

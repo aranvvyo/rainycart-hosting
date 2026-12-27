@@ -43,7 +43,7 @@ export default async function DashboardOverviewPage() {
   const sixMonthsAgo = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1));
 
   const [services, invoices, wallet, totalSpend, monthlySpend, payments, orders, pendingOrders, chartPayments, tickets, notifications, ratesResult] = await Promise.all([
-    prisma.hostingService.findMany({ where: { userId: viewer.id }, orderBy: { createdAt: 'desc' }, take: 6 }),
+    prisma.hostingService.findMany({ where: { userId: viewer.id, archivedAt: null }, orderBy: { createdAt: 'desc' }, take: 6 }),
     prisma.invoice.findMany({ where: { userId: viewer.id, status: { in: ['OPEN', 'OVERDUE'] } } }),
     prisma.wallet.findUnique({ where: { userId: viewer.id } }),
     prisma.payment.aggregate({ where: { userId: viewer.id, status: 'SUCCESS' }, _sum: { baseCurrencyAmount: true } }),
@@ -71,7 +71,7 @@ export default async function DashboardOverviewPage() {
   const spendUsd = Number(monthlySpend._sum.baseCurrencyAmount ?? 0);
   const openTickets = tickets.filter((ticket) => ticket.status !== 'CLOSED').length;
   const unreadNotifications = notifications.filter((item) => !item.readAt).length;
-  const firstName = viewer.name.split(' ')[0];
+  const firstName = (viewer.displayName || viewer.name).split(' ')[0];
 
   // Real last 6 months of verified spending, in display currency.
   const months: SpendPoint[] = [];

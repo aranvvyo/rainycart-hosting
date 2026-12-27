@@ -19,7 +19,7 @@ export default async function ServicesPage() {
   const viewer = await getViewer();
   if (!viewer) redirect('/login?next=/dashboard/services');
   const [services, ratesResult] = await Promise.all([
-    prisma.hostingService.findMany({ where: { userId: viewer.id }, orderBy: { createdAt: 'desc' }, include: { pterodactylMapping: true } }),
+    prisma.hostingService.findMany({ where: { userId: viewer.id, archivedAt: null }, orderBy: { createdAt: 'desc' }, include: { pterodactylMapping: true } }),
     getEffectiveRates(),
   ]);
   const currency = viewer.currency as CurrencyCode;

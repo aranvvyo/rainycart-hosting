@@ -82,6 +82,11 @@ export default async function ProductsPage() {
                           product.isFeatured ? 'border-brand/35' : 'border-line hover:border-brand/30'
                         }`}
                       >
+                        {product.imageUrl && (
+                          <div className="mb-5 overflow-hidden rounded-2xl border border-line bg-elevated">
+                            <img src={product.imageUrl} alt={`${product.name} preview`} className="h-36 w-full object-cover" loading="lazy" />
+                          </div>
+                        )}
                         <div className="flex items-start justify-between gap-4">
                           <div>
                             <div className="flex flex-wrap items-center gap-2">

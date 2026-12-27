@@ -34,6 +34,10 @@ export interface CatalogProduct extends PricingProduct {
   pterodactylReady: boolean;
   isFeatured: boolean;
   sortOrder: number;
+  /** Pricing profile ids switched off for this product by an administrator. */
+  disabledTiers: string[];
+  /** Public URL of the uploaded product image, or null when none is set. */
+  imageUrl?: string | null;
 }
 
 export interface PricingCoupon {

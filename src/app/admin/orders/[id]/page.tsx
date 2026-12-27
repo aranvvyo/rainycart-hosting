@@ -88,7 +88,7 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
             <div className="mt-4 space-y-3">
               {order.services.length === 0 && <p className="rounded-xl border border-dashed border-line px-4 py-5 text-center text-xs text-muted">No services exist for this order yet. They are created when the payment is verified.</p>}
               {order.services.map((service) => (
-                <AdminServicePanel key={service.id} service={{ id: service.id, name: service.name, status: service.status, type: service.type, hasMapping: Boolean(service.pterodactylMapping), fulfillment: service.product?.fulfillment ?? 'MANUAL', ipAddress: service.ipAddress, operatingSystem: service.operatingSystem }} />
+                <AdminServicePanel key={service.id} service={{ id: service.id, name: service.name, status: service.status, type: service.type, hasMapping: Boolean(service.pterodactylMapping), fulfillment: service.product?.fulfillment ?? 'MANUAL', ipAddress: service.ipAddress, operatingSystem: service.operatingSystem, archivedAt: service.archivedAt ? service.archivedAt.toISOString() : null }} />
               ))}
             </div>
           </section>

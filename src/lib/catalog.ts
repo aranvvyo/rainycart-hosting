@@ -37,6 +37,8 @@ export function toCatalogProduct(product: NonNullable<ProductRow>): CatalogProdu
       Boolean(product.pterodactylPanelId && product.eggId && product.pterodactylLocationId !== null),
     isFeatured: product.isFeatured,
     sortOrder: product.sortOrder,
+    disabledTiers: Array.isArray(product.disabledTiers) ? product.disabledTiers.filter((id): id is string => typeof id === 'string') : [],
+    imageUrl: product.imageUpdatedAt ? `/api/products/${product.slug}/image?v=${product.imageUpdatedAt.getTime()}` : null,
   };
 }
 

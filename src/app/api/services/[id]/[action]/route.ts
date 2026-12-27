@@ -32,7 +32,7 @@ const ptError = (error: unknown) => {
 };
 
 async function ownedService(id: string, userId: string) {
-  return prisma.hostingService.findFirst({ where: { id, userId }, include: { pterodactylMapping: true } });
+  return prisma.hostingService.findFirst({ where: { id, userId, archivedAt: null }, include: { pterodactylMapping: true } });
 }
 
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string; action: string }> }) {

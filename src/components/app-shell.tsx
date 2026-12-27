@@ -38,6 +38,7 @@ export interface ShellUser {
   name: string;
   email: string;
   roleLabel: string;
+  avatarUrl?: string | null;
   accountLinks: { href: string; label: string }[];
 }
 
@@ -251,8 +252,8 @@ export function AppShell({
                 collapsed && !mobile && 'justify-center'
               )}
             >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-xs font-extrabold text-brand">
-                {initials(user.name)}
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-brand-soft text-xs font-extrabold text-brand">
+                {user.avatarUrl ? <img src={user.avatarUrl} alt="" className="h-full w-full object-cover" /> : initials(user.name)}
               </span>
               {!(collapsed && !mobile) && (
                 <>
@@ -267,8 +268,8 @@ export function AppShell({
           ) : (
             <div>
               <div className="flex items-center gap-3 rounded-xl border border-line bg-card p-2.5">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-xs font-extrabold text-brand">
-                  {initials(user.name)}
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-brand-soft text-xs font-extrabold text-brand">
+                  {user.avatarUrl ? <img src={user.avatarUrl} alt="" className="h-full w-full object-cover" /> : initials(user.name)}
                 </span>
                 {!(collapsed && !mobile) && (
                   <span className="min-w-0 flex-1">

@@ -16,9 +16,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <DashboardShell
       user={{
-        name: viewer.name,
+        name: viewer.displayName || viewer.name,
         email: viewer.email,
         roleLabel: viewer.role.name,
+        avatarUrl: viewer.avatarUpdatedAt ? `/api/account/avatar/${viewer.id}?v=${viewer.avatarUpdatedAt.getTime()}` : null,
         accountLinks: [
           { href: '/dashboard/profile', label: 'Profile' },
           { href: '/dashboard/security', label: 'Security' },

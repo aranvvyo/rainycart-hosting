@@ -21,7 +21,7 @@ export default async function VpsRdpPage() {
   const viewer = await getViewer();
   if (!viewer) redirect('/login?next=/dashboard/vps-rdp');
   const [services, products, ratesResult] = await Promise.all([
-    prisma.hostingService.findMany({ where: { userId: viewer.id, type: { in: TYPES as ProductCategoryCode[] } }, orderBy: { createdAt: 'desc' } }),
+    prisma.hostingService.findMany({ where: { userId: viewer.id, archivedAt: null, type: { in: TYPES as ProductCategoryCode[] } }, orderBy: { createdAt: 'desc' } }),
     prisma.product.findMany({ where: { isActive: true, category: { in: TYPES as ProductCategoryCode[] } }, orderBy: { sortOrder: 'asc' }, include: { configurations: { orderBy: { sortOrder: 'asc' }, take: 1 } } }),
     getEffectiveRates(),
   ]);

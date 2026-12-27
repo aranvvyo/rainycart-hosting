@@ -13,6 +13,7 @@ import { getEffectiveRates, getEffectiveRate } from './currency';
 import { getTaxPercent } from './settings';
 import { getPricingTierConfig } from './pricing-tiers-server';
 import { tierEligibility, type TierEligibilityContext } from './pricing-tiers';
+import { isTierDisabledForProduct } from './media';
 import {
   calculateQuote,
   PricingError,
@@ -146,6 +147,9 @@ export async function quoteForCheckout(params: {
   if (!ALL_BILLING_CYCLE_CODES.includes(params.billingCycle)) throw new PricingError('Invalid billing cycle.');
   if (!(params.currency in rates.rates)) throw new PricingError('Unsupported currency.');
   const tier = await resolveSelectedTier(params.tierId, tierCtx);
+  if (tier && isTierDisabledForProduct(product.disabledTiers, tier.id)) {
+    throw new PricingError(`${tier.name} pricing is not available for this product.`);
+  }
 
   let coupon: PricingCoupon | null = null;
   if (params.couponCode?.trim()) {
@@ -222,6 +226,9 @@ export async function createOrder(params: CreateOrderParams) {
       },
     });
     if (!product) throw new PricingError('This product is not available.');
+    if (tier && isTierDisabledForProduct(product.disabledTiers, tier.id)) {
+      throw new PricingError(`${tier.name} pricing is not available for this product.`);
+    }
     if (product.stock !== null && product.stock <= 0) throw new PricingError('This product is out of stock.');
     if (product.fulfillment === 'PTERODACTYL' && (!product.pterodactylPanelId || !product.eggId || product.pterodactylLocationId === null)) {
       throw new PricingError('Ordering for this game product is not open yet. An administrator must connect a Pterodactyl panel, egg and location first.');

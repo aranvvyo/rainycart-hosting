@@ -12,6 +12,7 @@ function queryProducts(where?: { category?: { in: string[] } }) {
   return prisma.product.findMany({
     where: where as never,
     orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    omit: { imageData: true },
     include: { configurations: { orderBy: { sortOrder: 'asc' } }, addons: { orderBy: { sortOrder: 'asc' } } },
   });
 }
@@ -41,6 +42,8 @@ function serializeProduct(product: ProductWithRelations): ProductAdminRow {
     isActive: product.isActive,
     isFeatured: product.isFeatured,
     sortOrder: product.sortOrder,
+    imageUrl: product.imageUpdatedAt ? `/api/products/${product.slug}/image?v=${product.imageUpdatedAt.getTime()}` : null,
+    disabledTiers: stringArray(product.disabledTiers),
     configurations: product.configurations.map((config) => ({
       id: config.id, name: config.name, cpuCores: Number(config.cpuCores), memoryMb: config.memoryMb, diskMb: config.diskMb, bandwidthTb: config.bandwidthTb, priceDeltaUsd: Number(config.priceDeltaUsd), isDefault: config.isDefault,
     })),
@@ -56,6 +59,7 @@ export async function loadAdminProducts(categories?: string[]): Promise<ProductA
 export async function loadAdminProduct(id: string): Promise<ProductAdminRow | null> {
   const product = await prisma.product.findUnique({
     where: { id },
+    omit: { imageData: true },
     include: { configurations: { orderBy: { sortOrder: 'asc' } }, addons: { orderBy: { sortOrder: 'asc' } } },
   });
   if (!product) return null;

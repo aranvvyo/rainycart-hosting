@@ -19,7 +19,7 @@ export default async function ServiceDetailPage({ params }: { params: Promise<{ 
   if (!viewer) redirect('/login');
   const { id } = await params;
   const service = await prisma.hostingService.findFirst({
-    where: { id, userId: viewer.id },
+    where: { id, userId: viewer.id, archivedAt: null },
     include: { pterodactylPanel: true, pterodactylMapping: true, product: true },
   });
   if (!service) notFound();

@@ -208,7 +208,8 @@ export function CheckoutClient({
   const product = products.find((p) => p.slug === productSlug) ?? null;
   const config = product?.configurations.find((c) => c.id === configId) ?? product?.configurations[0] ?? null;
   const cycleMeta = BILLING_CYCLES[cycle];
-  const selectedTier = tiers.find((tier) => tier.id === tierId && tier.eligible) ?? tiers.find((tier) => tier.eligible) ?? null;
+  const productTiers = tiers.map((tier) => (product && product.disabledTiers.includes(tier.id) ? { ...tier, eligible: false, reason: 'Not available for this product.' } : tier));
+  const selectedTier = productTiers.find((tier) => tier.id === tierId && tier.eligible) ?? productTiers.find((tier) => tier.eligible) ?? null;
   const tierPricing = selectedTier ? { id: selectedTier.id, name: selectedTier.name, multiplier: selectedTier.multiplier } : null;
 
   const quoteResult = useMemo(() => {
@@ -839,7 +840,7 @@ export function CheckoutClient({
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">Verified on server</span>
                     </div>
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      {tiers.map((tier) => {
+                      {productTiers.map((tier) => {
                         const selected = selectedTier?.id === tier.id;
                         const pct = Math.round((1 - tier.multiplier) * 100);
                         return (

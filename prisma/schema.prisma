@@ -243,6 +243,13 @@ model User {
   passwordHash     String
   phone            String?
   country          String?
+  displayName      String?
+  timezone         String     @default("UTC")
+  avatarData       Bytes?
+  avatarMime       String?
+  avatarUpdatedAt  DateTime?
+  pendingEmail     String?
+  pendingEmailRequestedAt DateTime?
   currency         Currency   @default(USD)
   status           UserStatus @default(ACTIVE)
   emailVerifiedAt  DateTime?
@@ -457,6 +464,10 @@ model Product {
   pterodactylLocationId Int?
   pterodactylNestId     Int?
   eggId                 Int?
+  imageData             Bytes?
+  imageMime             String?
+  imageUpdatedAt        DateTime?
+  disabledTiers         String[]          @default([])
   createdAt             DateTime          @default(now())
   updatedAt             DateTime          @updatedAt
 
@@ -586,6 +597,7 @@ model HostingService {
   provisionedAt           DateTime?
   suspendedAt             DateTime?
   cancellationRequestedAt DateTime?
+  archivedAt              DateTime?
   lastMetrics             Json?
   lastSyncedAt            DateTime?
   createdAt               DateTime                  @default(now())
@@ -595,6 +607,7 @@ model HostingService {
   pterodactylMapping      PterodactylServerMapping?
 
   @@index([userId, status])
+  @@index([userId, archivedAt])
   @@index([status, nextDueAt])
   @@index([orderId])
 }

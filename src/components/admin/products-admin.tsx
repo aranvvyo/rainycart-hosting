@@ -3,10 +3,11 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
-import { Archive, ArrowRight, Boxes, Gamepad2, Layers, Plus, Search, Trash2 } from 'lucide-react';
+import { Archive, ArrowRight, Boxes, Gamepad2, Image as ImageIcon, Layers, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { Badge, Button, ButtonLink, EmptyState } from '@/components/ui';
 import { adminApi, Feedback, useAdminAction } from '@/components/admin/admin-kit';
 import { BILLING_CYCLES } from '@/lib/constants';
+import { DEFAULT_PRICING_TIERS } from '@/lib/pricing-tiers';
 import { formatMoney, roundMoney } from '@/lib/format';
 
 export interface ProductConfigRow { id: string; name: string; cpuCores: number; memoryMb: number; diskMb: number; bandwidthTb: number; priceDeltaUsd: number; isDefault: boolean }
@@ -16,6 +17,7 @@ export interface ProductAdminRow {
   basePriceUsd: number; setupFeeUsd: number; resellerPriceUsd: number | null; regionalPricing: Record<string, number>; fulfillment: string; supplierId: string | null; supplierCostUsd: number | null;
   pterodactylPanelId: string | null; pterodactylLocationId: number | null; pterodactylNestId: number | null; eggId: number | null;
   locations: string[]; operatingSystems: string[]; features: string[]; isActive: boolean; isFeatured: boolean; sortOrder: number;
+  imageUrl: string | null; disabledTiers: string[];
   configurations: ProductConfigRow[]; addons: ProductAddonRow[];
 }
 export interface PanelOption { id: string; name: string; baseUrl: string; locations: { id: number; short: string; long: string }[]; nests: { id: number; name: string; eggs: { id: number; name: string }[] }[] }
@@ -137,6 +139,38 @@ export function ProductEditor({ product, panels, suppliers }: { product?: Produc
   });
   const [configForm, setConfigForm] = useState({ name: '', cpuCores: '1', memoryMb: '1024', diskMb: '20480', bandwidthTb: '2', priceDeltaUsd: '0', isDefault: false });
   const [addonForm, setAddonForm] = useState({ name: '', description: '', priceUsd: '5' });
+  const [disabledTiers, setDisabledTiers] = useState<string[]>(product?.disabledTiers ?? []);
+  const [imageState, setImageState] = useState<{ busy: boolean; error: string | null; message: string | null; version: string | null }>({ busy: false, error: null, message: null, version: product?.imageUrl ?? null });
+
+  const uploadImage = async (file: File) => {
+    if (!product) return;
+    setImageState((current) => ({ ...current, busy: true, error: null, message: null }));
+    try {
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('Only JPEG, PNG and WebP images are accepted.');
+      if (file.size > 2 * 1024 * 1024) throw new Error('Images must be 2 MB or smaller.');
+      const body = new FormData();
+      body.append('file', file);
+      const response = await fetch(`/api/admin/products/${product.id}/image`, { method: 'POST', body });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.ok) throw new Error(data?.error || 'Could not upload the image.');
+      setImageState({ busy: false, error: null, message: 'Product image updated.', version: data.data.imageUrl });
+      router.refresh();
+    } catch (error) {
+      setImageState((current) => ({ ...current, busy: false, message: null, error: error instanceof Error ? error.message : 'Could not upload the image.' }));
+    }
+  };
+
+  const removeImage = async () => {
+    if (!product) return;
+    setImageState((current) => ({ ...current, busy: true, error: null, message: null }));
+    try {
+      await adminApi(`products/${product.id}/image`, 'DELETE');
+      setImageState({ busy: false, error: null, message: 'Product image removed.', version: null });
+      router.refresh();
+    } catch (error) {
+      setImageState((current) => ({ ...current, busy: false, message: null, error: error instanceof Error ? error.message : 'Could not remove the image.' }));
+    }
+  };
 
   const selectedPanel = panels.find((panel) => panel.id === form.pterodactylPanelId);
   const nestedEggs = selectedPanel?.nests.find((nest) => String(nest.id) === form.pterodactylNestId)?.eggs ?? [];
@@ -167,6 +201,7 @@ export function ProductEditor({ product, panels, suppliers }: { product?: Produc
         isActive: form.isActive,
         isFeatured: form.isFeatured,
         sortOrder: Number(form.sortOrder || 0),
+        disabledTiers,
       };
       if (form.fulfillment === 'PTERODACTYL' && (!form.pterodactylPanelId || !form.pterodactylLocationId || !form.eggId)) {
         throw new Error('Pterodactyl products need a panel, location and egg before customers can order them.');
@@ -247,6 +282,44 @@ export function ProductEditor({ product, panels, suppliers }: { product?: Produc
             <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="p-sort">Sort order</label><input id="p-sort" type="number" min={0} className="input-base h-10 text-xs" value={form.sortOrder} onChange={(event) => setForm({ ...form, sortOrder: event.target.value })} /></div>
           </div>
           {selectedPanel && selectedPanel.nests.length === 0 && <p className="mt-2 text-[11px] font-semibold text-warning">This panel has no synced nests or eggs yet. Run “Sync” in Pterodactyl Panels first.</p>}
+          <div className="mt-5 rounded-xl border border-line bg-elevated/30 p-4">
+            <p className="flex items-center gap-2 text-xs font-bold text-ink"><ImageIcon className="h-4 w-4 text-brand" /> Product image</p>
+            <p className="mt-0.5 text-[11px] text-muted">JPEG, PNG or WebP up to 2 MB. Shown in the admin catalogue and on the product card when customers view it.</p>
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              {imageState.version ? <img src={imageState.version} alt="Product preview" className="h-16 w-24 rounded-lg border border-line object-cover" /> : <span className="flex h-16 w-24 items-center justify-center rounded-lg border border-dashed border-line text-[10px] text-muted">No image</span>}
+              {product ? (
+                <>
+                  <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-line bg-card px-3 text-xs font-bold text-ink transition hover:border-brand/40">
+                    <Upload className="h-3.5 w-3.5 text-brand" /> {imageState.busy ? 'Uploading…' : imageState.version ? 'Change image' : 'Upload image'}
+                    <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={imageState.busy} onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadImage(file); event.target.value = ''; }} />
+                  </label>
+                  {imageState.version && (
+                    <button type="button" onClick={() => void removeImage()} disabled={imageState.busy} className="inline-flex h-9 items-center gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3 text-xs font-bold text-danger disabled:opacity-60"><Trash2 className="h-3.5 w-3.5" /> Remove</button>
+                  )}
+                </>
+              ) : (
+                <span className="text-[11px] text-muted">Save the product first, then upload an image.</span>
+              )}
+            </div>
+            {imageState.error && <p className="mt-2 text-[11px] font-semibold text-danger" role="alert">{imageState.error}</p>}
+            {imageState.message && <p className="mt-2 text-[11px] font-semibold text-brand" role="status">{imageState.message}</p>}
+          </div>
+
+          {product && (
+            <div className="mt-5 rounded-xl border border-line bg-elevated/30 p-4">
+              <p className="text-xs font-bold text-ink">Pricing profiles available for this product</p>
+              <p className="mt-0.5 text-[11px] text-muted">Uncheck a profile to hide it at checkout for this product. The server rejects a disabled profile even if a request sends it directly.</p>
+              <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
+                {DEFAULT_PRICING_TIERS.map((tier) => (
+                  <label key={tier.id} className="flex cursor-pointer items-center gap-2 text-xs font-bold text-ink">
+                    <input type="checkbox" checked={!disabledTiers.includes(tier.id)} onChange={(event) => setDisabledTiers((current) => event.target.checked ? current.filter((id) => id !== tier.id) : Array.from(new Set([...current, tier.id]))) } className="h-4 w-4 accent-[#64E83D]" /> {tier.name}
+                  </label>
+                ))}
+              </div>
+              <p className="mt-2 text-[10px] text-muted">Save the product to apply changes.</p>
+            </div>
+          )}
+
           <div className="mt-4 flex flex-wrap gap-6">
             <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-ink"><input type="checkbox" checked={form.isActive} onChange={(event) => setForm({ ...form, isActive: event.target.checked })} className="h-4 w-4 accent-[#64E83D]" /> Active and visible in the store</label>
             <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-ink"><input type="checkbox" checked={form.isFeatured} onChange={(event) => setForm({ ...form, isFeatured: event.target.checked })} className="h-4 w-4 accent-[#64E83D]" /> Featured on the homepage</label>

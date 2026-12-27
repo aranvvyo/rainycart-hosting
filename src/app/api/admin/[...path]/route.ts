@@ -93,6 +93,7 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ pa
     case 'products':
       return ok(await prisma.product.findMany({
         orderBy: { sortOrder: 'asc' },
+        omit: { imageData: true },
         include: {
           configurations: { orderBy: { sortOrder: 'asc' } },
           addons: { orderBy: { sortOrder: 'asc' } },
@@ -410,6 +411,18 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
       return ok(result);
     }
     /* ------------------------------- Services ------------------------------ */
+    if (seg === 'services' && id && (action === 'archive' || action === 'unarchive')) {
+      const service = await prisma.hostingService.findUnique({ where: { id }, select: { id: true, status: true, archivedAt: true } });
+      if (!service) return fail('Service not found.', 404);
+      if (action === 'archive') {
+        if (!['CANCELLED', 'TERMINATED'].includes(service.status)) return fail('Only cancelled or terminated services can be archived. End the service first so the customer keeps accurate history.', 409);
+        await prisma.hostingService.update({ where: { id }, data: { archivedAt: service.archivedAt ?? new Date() } });
+      } else {
+        await prisma.hostingService.update({ where: { id }, data: { archivedAt: null } });
+      }
+      await audit({ userId: user.id, action: `service.${action}`, entity: 'HostingService', entityId: id, ip });
+      return ok({ archived: action === 'archive' });
+    }
     if (seg === 'services' && id && action === 'activate') {
       const parsed = z.object({ ipAddress: z.string().trim().min(3).max(100), hostname: z.string().trim().max(150).optional().nullable(), username: z.string().trim().max(100).optional().nullable(), password: z.string().max(300).optional().nullable(), note: z.string().trim().max(500).optional().nullable() }).safeParse(body);
       if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Enter the server IP address.', 422);
@@ -1011,11 +1024,12 @@ const productSchema = z.object({
   billingDiscounts: z.record(z.number().min(0).max(90)).optional(),
   resellerPriceUsd: z.number().min(0).max(1_000_000).nullable().optional(),
   regionalPricing: z.record(z.number().min(0).max(1_000_000)).optional(),
+  disabledTiers: z.array(z.enum(PRICING_TIER_IDS)).max(5).optional(),
 });
 
 function buildProductData(input: z.infer<typeof productSchema> | Partial<z.infer<typeof productSchema>>) {
   const data: Record<string, unknown> = {};
-  const direct = ['slug', 'name', 'category', 'tagline', 'description', 'basePriceUsd', 'setupFeeUsd', 'fulfillment', 'supplierId', 'supplierProductId', 'supplierCostUsd', 'resellerPriceUsd', 'regionalPricing', 'pterodactylPanelId', 'pterodactylLocationId', 'pterodactylNestId', 'eggId', 'locations', 'operatingSystems', 'features', 'isActive', 'isFeatured', 'sortOrder', 'stock', 'supportedCycles', 'billingDiscounts'] as const;
+  const direct = ['slug', 'name', 'category', 'tagline', 'description', 'basePriceUsd', 'setupFeeUsd', 'fulfillment', 'supplierId', 'supplierProductId', 'supplierCostUsd', 'resellerPriceUsd', 'regionalPricing', 'pterodactylPanelId', 'pterodactylLocationId', 'pterodactylNestId', 'eggId', 'locations', 'operatingSystems', 'features', 'isActive', 'isFeatured', 'sortOrder', 'stock', 'supportedCycles', 'billingDiscounts', 'disabledTiers'] as const;
   for (const key of direct) {
     if (input[key] !== undefined) data[key] = input[key] === '' ? null : input[key];
   }

@@ -19,7 +19,7 @@ export default async function RenewalsPage() {
   const viewer = await getViewer();
   if (!viewer) redirect('/login?next=/dashboard/renewals');
   const [services, wallet, ratesResult] = await Promise.all([
-    prisma.hostingService.findMany({ where: { userId: viewer.id, nextDueAt: { not: null }, status: { notIn: ['CANCELLED', 'TERMINATED'] } }, orderBy: { nextDueAt: 'asc' } }),
+    prisma.hostingService.findMany({ where: { userId: viewer.id, archivedAt: null, nextDueAt: { not: null }, status: { notIn: ['CANCELLED', 'TERMINATED'] } }, orderBy: { nextDueAt: 'asc' } }),
     prisma.wallet.findUnique({ where: { userId: viewer.id } }),
     getEffectiveRates(),
   ]);

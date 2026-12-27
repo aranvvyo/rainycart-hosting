@@ -2,11 +2,12 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { CheckCircle2, Loader2, LogOut, Monitor, Moon, ShieldCheck, Smartphone, Sun, Trash2 } from 'lucide-react';
+import { Camera, CheckCircle2, Clock, Loader2, LogOut, Mail, Monitor, Moon, ShieldCheck, Smartphone, Sun, Trash2, Upload } from 'lucide-react';
 import { useCurrency, useTheme } from '@/components/providers';
 import { Badge, Button } from '@/components/ui';
 import { CURRENCIES, CURRENCY_CODES, type CurrencyCode } from '@/lib/constants';
-import { cn } from '@/lib/utils';
+import { COMMON_TIMEZONES, MAX_IMAGE_BYTES } from '@/lib/media';
+import { cn, initials } from '@/lib/utils';
 
 async function send(url: string, method: string, body: unknown) {
   const response = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -17,18 +18,19 @@ async function send(url: string, method: string, body: unknown) {
 
 /* ------------------------------- Profile --------------------------------- */
 
-export function ProfileForm({ initial }: { initial: { name: string; phone: string; country: string; email: string } }) {
+export function ProfileForm({ initial }: { initial: { name: string; displayName: string; timezone: string; phone: string; country: string; email: string } }) {
   const router = useRouter();
   const [form, setForm] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const zones = (COMMON_TIMEZONES as readonly string[]).includes(form.timezone) ? COMMON_TIMEZONES : ([form.timezone, ...COMMON_TIMEZONES] as readonly string[]);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setMessage(null);
     try {
-      await send('/api/account/preferences', 'PATCH', { name: form.name, phone: form.phone, country: form.country });
+      await send('/api/account/preferences', 'PATCH', { name: form.name, displayName: form.displayName, timezone: form.timezone, phone: form.phone, country: form.country });
       setMessage({ ok: true, text: 'Profile saved.' });
       router.refresh();
     } catch (error) {
@@ -41,15 +43,144 @@ export function ProfileForm({ initial }: { initial: { name: string; phone: strin
   return (
     <form onSubmit={(event) => void submit(event)} className="card-base p-5 sm:p-6">
       <h2 className="font-display text-base font-bold text-ink">Personal details</h2>
-      <p className="mt-1 text-xs text-muted">Used on invoices and support tickets. Your email address is the sign-in identity and cannot be changed here.</p>
+      <p className="mt-1 text-xs text-muted">Used on invoices and support tickets. Change your sign-in email from the Email address card.</p>
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
         <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="profile-name">Full name</label><input id="profile-name" className="input-base" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required minLength={2} maxLength={80} autoComplete="name" /></div>
+        <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="profile-display-name">Display name (optional)</label><input id="profile-display-name" className="input-base" value={form.displayName} onChange={(event) => setForm({ ...form, displayName: event.target.value })} maxLength={60} autoComplete="nickname" placeholder="How we greet you in the dashboard" /></div>
         <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="profile-email">Email address</label><input id="profile-email" className="input-base opacity-70" value={form.email} disabled /></div>
+        <div><label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-ink" htmlFor="profile-timezone"><Clock className="h-3.5 w-3.5 text-brand" /> Timezone</label><select id="profile-timezone" className="input-base" value={form.timezone} onChange={(event) => setForm({ ...form, timezone: event.target.value })}>{zones.map((zone) => <option key={zone} value={zone}>{zone.replace(/_/g, ' ')}</option>)}</select><p className="mt-1 text-[10px] text-muted">Used to show your local time and renewal dates.</p></div>
         <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="profile-phone">Phone (optional)</label><input id="profile-phone" className="input-base" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} maxLength={30} autoComplete="tel" placeholder="+91 98765 43210" /></div>
         <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="profile-country">Country (optional)</label><input id="profile-country" className="input-base" value={form.country} onChange={(event) => setForm({ ...form, country: event.target.value })} maxLength={60} autoComplete="country-name" placeholder="India" /></div>
       </div>
       {message && <p className={cn('mt-4 rounded-xl border px-3.5 py-2.5 text-xs font-semibold', message.ok ? 'border-brand/30 bg-brand-soft text-brand' : 'border-danger/30 bg-danger/10 text-danger')} role="status">{message.text}</p>}
       <Button type="submit" size="md" className="mt-5" disabled={busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} {busy ? 'Saving…' : 'Save profile'}</Button>
+    </form>
+  );
+}
+
+/* ------------------------------ Avatar ----------------------------------- */
+
+export function AvatarUploader({ name, initialUrl }: { name: string; initialUrl: string | null }) {
+  const router = useRouter();
+  const [preview, setPreview] = useState<string | null>(initialUrl);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [okMessage, setOkMessage] = useState<string | null>(null);
+
+  const upload = async (file: File) => {
+    setError(null);
+    setOkMessage(null);
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setError('Only JPEG, PNG and WebP images are accepted.');
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setError('Images must be 2 MB or smaller.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const response = await fetch('/api/account/avatar', { method: 'POST', body: form });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.ok) throw new Error(data?.error || 'Could not upload the picture.');
+      setPreview(data.data.avatarUrl);
+      setOkMessage('Profile picture updated.');
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not upload the picture.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    setOkMessage(null);
+    try {
+      await send('/api/account/avatar', 'DELETE', {});
+      setPreview(null);
+      setOkMessage('Profile picture removed.');
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not remove the picture.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card-base p-5 sm:p-6">
+      <h2 className="flex items-center gap-2 font-display text-base font-bold text-ink"><Camera className="h-4 w-4 text-brand" /> Profile picture</h2>
+      <p className="mt-1 text-xs leading-relaxed text-muted">JPEG, PNG or WebP up to 2 MB. Your picture is stored securely and visible only to you and support staff.</p>
+      <div className="mt-4 flex flex-wrap items-center gap-4">
+        <span className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-line bg-brand-soft text-xl font-extrabold text-brand">
+          {preview ? <img src={preview} alt="Your profile picture" className="h-full w-full object-cover" /> : initials(name)}
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          <label className={cn('inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-xl border border-line bg-card px-3.5 text-xs font-bold text-ink transition hover:border-brand/40', busy && 'pointer-events-none opacity-60')}>
+            <Upload className="h-4 w-4 text-brand" /> {busy ? 'Uploading…' : preview ? 'Change picture' : 'Upload picture'}
+            <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = ''; }} />
+          </label>
+          {preview && (
+            <button type="button" onClick={() => void remove()} disabled={busy} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-danger/30 bg-danger/10 px-3.5 text-xs font-bold text-danger transition hover:bg-danger/15 disabled:opacity-60">
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />} Remove
+            </button>
+          )}
+        </div>
+      </div>
+      {error && <p className="mt-3 rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs font-semibold text-danger" role="alert">{error}</p>}
+      {okMessage && <p className="mt-3 rounded-xl border border-brand/30 bg-brand-soft px-3.5 py-2.5 text-xs font-semibold text-brand" role="status">{okMessage}</p>}
+    </div>
+  );
+}
+
+/* --------------------------- Email change -------------------------------- */
+
+export function EmailChangeForm({ email, pendingEmail }: { email: string; pendingEmail: string | null }) {
+  const router = useRouter();
+  const [newEmail, setNewEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string; devUrl?: string } | null>(null);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setMessage(null);
+    try {
+      const data = await send('/api/account/email', 'POST', { newEmail, password });
+      setPassword('');
+      setNewEmail('');
+      setMessage({ ok: data.delivered !== false, text: data.message, devUrl: data.devConfirmUrl });
+      router.refresh();
+    } catch (err) {
+      setMessage({ ok: false, text: err instanceof Error ? err.message : 'Could not start the email change.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={(event) => void submit(event)} className="card-base p-5 sm:p-6">
+      <h2 className="flex items-center gap-2 font-display text-base font-bold text-ink"><Mail className="h-4 w-4 text-brand" /> Email address</h2>
+      <p className="mt-1 text-xs leading-relaxed text-muted">Current email: <strong className="text-ink">{email}</strong>. We send a confirmation link to the new address. The change applies only after you open that link.</p>
+      {pendingEmail && (
+        <p className="mt-3 rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-2.5 text-xs font-semibold text-warning">Pending confirmation for <strong>{pendingEmail}</strong>. Open the link in that inbox, or submit a new address below to replace this request.</p>
+      )}
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="email-new">New email address</label><input id="email-new" type="email" className="input-base" value={newEmail} onChange={(event) => setNewEmail(event.target.value)} required autoComplete="email" placeholder="new@example.com" /></div>
+        <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="email-password">Current password</label><input id="email-password" type="password" className="input-base" value={password} onChange={(event) => setPassword(event.target.value)} required autoComplete="current-password" /></div>
+      </div>
+      {message && (
+        <p className={cn('mt-4 rounded-xl border px-3.5 py-2.5 text-xs font-semibold', message.ok ? 'border-brand/30 bg-brand-soft text-brand' : 'border-danger/30 bg-danger/10 text-danger')} role="status">
+          {message.text}
+          {message.devUrl && <a href={message.devUrl} className="mt-1 block break-all underline">Open confirmation link</a>}
+        </p>
+      )}
+      <Button type="submit" size="md" className="mt-5" disabled={busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />} {busy ? 'Sending…' : 'Send confirmation link'}</Button>
     </form>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Ban, CircleCheck, Power, RefreshCw, RotateCcw, Send, Trash2, Undo2, Wallet, XCircle } from 'lucide-react';
+import { Archive, ArchiveRestore, Ban, CircleCheck, Power, RefreshCw, RotateCcw, Send, Trash2, Undo2, Wallet, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { adminApi, ActionButton, Feedback, useAdminAction } from '@/components/admin/admin-kit';
 
@@ -68,7 +68,7 @@ export function AdminOrderActions({ orderId, status }: { orderId: string; status
 export function AdminServicePanel({
   service,
 }: {
-  service: { id: string; name: string; status: string; type: string; hasMapping: boolean; fulfillment: string; ipAddress: string | null; operatingSystem: string | null };
+  service: { id: string; name: string; status: string; type: string; hasMapping: boolean; fulfillment: string; ipAddress: string | null; operatingSystem: string | null; archivedAt?: string | null };
 }) {
   const { busy, feedback, run } = useAdminAction();
   const [form, setForm] = useState({ ipAddress: '', hostname: '', username: '', password: '', note: '', os: service.operatingSystem ?? '', location: '' });
@@ -76,12 +76,13 @@ export function AdminServicePanel({
   const canSuspend = !['SUSPENDED', 'CANCELLED', 'TERMINATED'].includes(service.status);
   const canUnsuspend = ['SUSPENDED', 'EXPIRED'].includes(service.status);
   const canTerminate = !['CANCELLED', 'TERMINATED'].includes(service.status);
+  const canArchive = ['CANCELLED', 'TERMINATED'].includes(service.status) && !service.archivedAt;
 
   return (
     <div className="rounded-xl border border-line bg-elevated/30 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="text-sm font-bold text-ink">{service.name}</p>
+          <p className="text-sm font-bold text-ink">{service.name} {service.archivedAt && <span className="ml-1 rounded-full border border-line px-2 py-0.5 text-[10px] font-bold text-muted">Archived</span>}</p>
           <p className="mt-0.5 text-[11px] text-muted">{service.type} · {service.fulfillment} · {service.hasMapping ? 'Pterodactyl mapping present' : 'No panel mapping'}{service.ipAddress ? ` · IP ${service.ipAddress}` : ''}</p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -98,6 +99,16 @@ export function AdminServicePanel({
           {canTerminate && (
             <ActionButton size="sm" variant="danger" busy={busy === 'terminate'} confirmText={service.hasMapping ? 'Terminate this service and DELETE the server on the Pterodactyl panel? This cannot be undone.' : 'Mark this service as terminated? This cannot be undone.'} onClick={() => run('terminate', async () => { await adminApi(`services/${service.id}/terminate`, 'POST', {}); return 'Service terminated.'; })}>
               <Trash2 className="h-3.5 w-3.5" /> Terminate
+            </ActionButton>
+          )}
+          {canArchive && (
+            <ActionButton size="sm" variant="secondary" busy={busy === 'archive'} confirmText="Archive this ended service? It stays in admin order history and billing records but is hidden from the customer dashboard." onClick={() => run('archive', async () => { await adminApi(`services/${service.id}/archive`, 'POST', {}); return 'Service archived. It is hidden from the customer dashboard.'; })}>
+              <Archive className="h-3.5 w-3.5" /> Archive
+            </ActionButton>
+          )}
+          {service.archivedAt && (
+            <ActionButton size="sm" variant="secondary" busy={busy === 'unarchive'} onClick={() => run('unarchive', async () => { await adminApi(`services/${service.id}/unarchive`, 'POST', {}); return 'Service restored to the customer dashboard.'; })}>
+              <ArchiveRestore className="h-3.5 w-3.5" /> Unarchive
             </ActionButton>
           )}
         </div>

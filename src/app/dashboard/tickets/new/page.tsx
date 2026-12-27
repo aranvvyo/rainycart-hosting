@@ -14,7 +14,7 @@ export default async function NewTicketPage({ searchParams }: { searchParams: Pr
   const viewer = await getViewer();
   if (!viewer) redirect('/login?next=/dashboard/tickets/new');
   const query = await searchParams;
-  const services = await prisma.hostingService.findMany({ where: { userId: viewer.id }, orderBy: { createdAt: 'desc' }, select: { id: true, name: true } });
+  const services = await prisma.hostingService.findMany({ where: { userId: viewer.id, archivedAt: null }, orderBy: { createdAt: 'desc' }, select: { id: true, name: true } });
   return (
     <div>
       <Link href="/dashboard/tickets" className="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-muted transition hover:text-ink"><ArrowLeft className="h-4 w-4" /> All tickets</Link>
