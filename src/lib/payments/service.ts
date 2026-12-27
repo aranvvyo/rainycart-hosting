@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import type { Currency, Payment } from '@prisma/client';
 import { prisma } from '../prisma';
 import type { AuthUser } from '../auth';
-import { getEffectiveRate } from '../currency';
+import { getEffectiveRates } from '../currency';
 import { getFamGatewayConfig, getNowPaymentsConfig } from '../settings';
 import { roundMoney } from '../format';
 import { audit, logApi } from '../http';
@@ -11,7 +11,8 @@ import { notify } from '../notifications';
 import { OrderPaymentError, settleOrder } from '../orders';
 import { paymentProviders } from './providers';
 import { createFamOrder, verifyFamOrder, FamGatewayError } from './famgateway';
-import { createNowInvoice, NowPaymentsError } from './nowpayments';
+import { createNowInvoice, getNowPayment, NowPaymentsError } from './nowpayments';
+import { mapCryptoStatus, normaliseProviderStatus } from './crypto-status';
 
 export class PaymentError extends Error {
   status: number;
@@ -34,6 +35,8 @@ export interface PaymentInstructions {
   settlementCurrency: Currency;
   settlementAmount: number;
   settlementExchangeRate: number;
+  /** When the effective exchange rate used for settlement was last synced (null for USD settlement). */
+  settlementRateFetchedAt: string | null;
   checkoutUrl: string | null;
   qrUrl: string | null;
   upiIntent: string | null;
@@ -46,7 +49,7 @@ function appUrl(): string {
   return (process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
 }
 
-function toInstructions(payment: Payment, order: { id: string; orderNumber: string; status: string }): PaymentInstructions {
+function toInstructions(payment: Payment, order: { id: string; orderNumber: string; status: string }, rateFetchedAt: string | null = null): PaymentInstructions {
   return {
     paymentId: payment.id,
     orderId: order.id,
@@ -59,6 +62,7 @@ function toInstructions(payment: Payment, order: { id: string; orderNumber: stri
     settlementCurrency: payment.settlementCurrency,
     settlementAmount: Number(payment.settlementAmount),
     settlementExchangeRate: Number(payment.settlementExchangeRate),
+    settlementRateFetchedAt: rateFetchedAt,
     checkoutUrl: payment.providerCheckoutUrl,
     qrUrl: payment.qrUrl,
     upiIntent: payment.upiIntent,
@@ -124,7 +128,11 @@ export async function startPayment(
     if (!config.enabled || !config.apiKey) {
       throw new PaymentError('FamGateway is not enabled. Configure the API key in Admin → Payment Gateways.', 503);
     }
-    const inrRate = await getEffectiveRate('INR');
+    const { rates: settlementRates, fetchedAt: ratesFetchedAt } = await getEffectiveRates();
+    const inrRate = settlementRates.INR;
+    if (!Number.isFinite(inrRate) || inrRate <= 0) {
+      throw new PaymentError('The INR exchange rate is not available right now. Please try again later.', 503);
+    }
     const settlementAmount = roundMoney(Number(order.baseTotalUsd) * inrRate);
     let providerOrder;
     try {
@@ -178,7 +186,7 @@ export async function startPayment(
       entityId: order.id,
       metadata: { gateway: 'famgateway', providerOrderId: providerOrder.order_id, settlementAmount, settlementCurrency: 'INR' },
     });
-    return toInstructions(payment, order);
+    return toInstructions(payment, order, ratesFetchedAt);
   }
 
   if (gateway === 'nowpayments') {
@@ -341,7 +349,7 @@ export { OrderPaymentError };
  *  - FamGateway pending payments are verified through /verify-order.php.
  *  - Expired crypto invoices are marked EXPIRED without crediting anything.
  */
-export async function reconcilePendingPayments(): Promise<{ famOrdersChecked: number; famSettled: number; expiredCrypto: number }> {
+export async function reconcilePendingPayments(): Promise<{ famOrdersChecked: number; famSettled: number; cryptoChecked: number; cryptoSettled: number; expiredCrypto: number }> {
   const staleBefore = new Date(Date.now() - 2 * 86400000);
   const pendingFam = await prisma.payment.findMany({
     where: { gateway: 'famgateway', status: { in: ['PENDING', 'UNDERPAID'] }, createdAt: { gte: staleBefore } },
@@ -358,11 +366,58 @@ export async function reconcilePendingPayments(): Promise<{ famOrdersChecked: nu
       await logApi({ source: 'payments:reconcile', method: 'VERIFY', path: '/reconcile/famgateway', ok: false, reference: row.orderId, error: error instanceof Error ? error.message : 'Reconcile failed' });
     }
   }
+  // Reconcile crypto payments that the provider has already linked to a payment id.
+  // Only a finished payment with the expected USD amount can settle an order.
+  let cryptoChecked = 0;
+  let cryptoSettled = 0;
+  const cryptoConfig = await getNowPaymentsConfig();
+  if (cryptoConfig.apiKey) {
+    const pendingCrypto = await prisma.payment.findMany({
+      where: { gateway: 'nowpayments', status: 'PENDING', providerPaymentId: { not: null }, createdAt: { gte: staleBefore } },
+      take: 50,
+    });
+    for (const payment of pendingCrypto) {
+      if (!payment.providerPaymentId) continue;
+      cryptoChecked += 1;
+      try {
+        const provider = await getNowPayment(cryptoConfig.apiKey, payment.providerPaymentId);
+        const status = normaliseProviderStatus(provider.payment_status);
+        const mapping = mapCryptoStatus(status);
+        if (status === 'finished') {
+          const priceAmount = Number(provider.price_amount);
+          const priceCurrency = String(provider.price_currency ?? '').toUpperCase();
+          const amountOk = Number.isFinite(priceAmount) && priceAmount + 0.01 >= Number(payment.settlementAmount);
+          if (priceCurrency === 'USD' && amountOk) {
+            await settleOrder(payment.orderId, {
+              gateway: 'nowpayments',
+              paymentId: payment.id,
+              providerPaymentId: payment.providerPaymentId,
+              txHash: typeof provider.outgoing_hash === 'string' ? provider.outgoing_hash : undefined,
+              raw: provider,
+            });
+            cryptoSettled += 1;
+          } else {
+            await prisma.payment.updateMany({
+              where: { id: payment.id, status: 'PENDING' },
+              data: { status: 'UNDERPAID', failureReason: 'Provider reported an amount or currency mismatch.' },
+            });
+          }
+        } else if (mapping.internal && mapping.internal !== 'PENDING') {
+          await prisma.payment.updateMany({
+            where: { id: payment.id, status: 'PENDING' },
+            data: { status: mapping.internal, failureReason: `Provider status: ${mapping.label}` },
+          });
+        }
+      } catch (error) {
+        await logApi({ source: 'payments:reconcile', method: 'GET', path: '/reconcile/nowpayments', ok: false, reference: payment.providerPaymentId, error: error instanceof Error ? error.message : 'Crypto reconcile failed' });
+      }
+    }
+  }
   const expired = await prisma.payment.updateMany({
     where: { gateway: 'nowpayments', status: 'PENDING', expiresAt: { lt: new Date() } },
     data: { status: 'EXPIRED', failureReason: 'Crypto invoice expired before payment was confirmed.' },
   });
-  return { famOrdersChecked: pendingFam.length, famSettled, expiredCrypto: expired.count };
+  return { famOrdersChecked: pendingFam.length, famSettled, cryptoChecked, cryptoSettled, expiredCrypto: expired.count };
 }
 
 /**

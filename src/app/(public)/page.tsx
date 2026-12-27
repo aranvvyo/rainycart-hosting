@@ -17,6 +17,7 @@ import {
   Wallet,
   Zap,
 } from 'lucide-react';
+import { AmbientHero } from '@/components/home/ambient-hero';
 import { GlobeScene } from '@/components/globe-scene';
 import { FeaturedPlans } from '@/components/featured-plans';
 import { Stagger, CountUp, Magnetic } from '@/components/motion';
@@ -129,11 +130,7 @@ export default async function HomePage() {
 
       {/* ---------------------------------- HERO ---------------------------------- */}
       <section className="relative overflow-hidden pb-16 pt-10 sm:pb-24 sm:pt-16 lg:pb-28 lg:pt-20">
-        <div className="pointer-events-none absolute inset-0 -z-10" aria-hidden="true">
-          <div className="grid-pattern radial-fade absolute inset-0 opacity-70" />
-          <div className="absolute -right-40 top-0 h-[520px] w-[520px] rounded-full bg-brand/10 blur-[120px]" />
-          <div className="absolute -left-40 top-40 h-[420px] w-[420px] rounded-full bg-brand/[0.06] blur-[110px]" />
-        </div>
+        <AmbientHero />
         <div className="container-x grid items-center gap-14 lg:grid-cols-[1.02fr_1fr] lg:gap-10">
           <Stagger className="relative z-10" y={22} gap={85} duration={750}>
             <div data-stagger>

@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Bitcoin, CheckCircle2, CreditCard, ExternalLink, Loader2, Wallet } from 'lucide-react';
 import { Button } from '@/components/ui';
+import { PAYMENT_STATUS_LABELS } from '@/lib/constants';
 import { cn } from '@/lib/utils';
 
 interface Instructions {
@@ -12,6 +13,7 @@ interface Instructions {
   checkoutUrl: string | null;
   qrUrl: string | null;
   upiIntent: string | null;
+  status: string;
   settlementCurrency: string;
   settlementAmount: number;
   expiresAt: string | null;
@@ -66,7 +68,7 @@ export function PayOrderPanel({ orderId, gateways, small = false }: { orderId: s
       {error && <p className="mt-2.5 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-xs font-semibold text-danger" role="alert">{error}</p>}
       {instructions && (
         <div className="mt-3 space-y-2 rounded-xl border border-brand/25 bg-brand-soft/40 p-3 text-xs">
-          <p className="flex items-center gap-1.5 font-bold text-ink"><CheckCircle2 className="h-3.5 w-3.5 text-brand" /> Payment session created</p>
+          <p className="flex items-center gap-1.5 font-bold text-ink"><CheckCircle2 className="h-3.5 w-3.5 text-brand" /> Payment session created <span className="rounded-full border border-line bg-card px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-muted">{PAYMENT_STATUS_LABELS[instructions.status] ?? instructions.status}</span></p>
           <p className="text-muted">Settle <strong className="text-ink">{instructions.settlementAmount.toFixed(2)} {instructions.settlementCurrency}</strong>. The service activates only after the provider confirms payment on our server.</p>
           <div className="flex flex-wrap gap-2">
             {instructions.checkoutUrl && <a className="inline-flex items-center gap-1 font-bold text-brand hover:underline" href={instructions.checkoutUrl} target="_blank" rel="noreferrer">Open checkout <ExternalLink className="h-3 w-3" /></a>}

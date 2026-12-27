@@ -5,6 +5,7 @@ import { notify } from '../notifications';
 import { settleOrder } from '../orders';
 import { verifyNowPaymentsSignature } from './nowpayments';
 import { webhookEventId } from './service';
+import { mapCryptoStatus, normaliseProviderStatus } from './crypto-status';
 
 function asNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
@@ -82,7 +83,8 @@ export async function handleNowPaymentsWebhook(
   });
 
   try {
-    const status = String(payload.payment_status ?? '').toLowerCase();
+    const status = normaliseProviderStatus(payload.payment_status);
+    const mapping = mapCryptoStatus(status);
     const orderNumber = String(payload.order_id ?? '');
     const order = await prisma.order.findUnique({
       where: { orderNumber },
@@ -165,7 +167,7 @@ export async function handleNowPaymentsWebhook(
     let finalStatus: 'PROCESSED' | 'IGNORED' = 'PROCESSED';
     let note: string | null = null;
 
-    if (status === 'finished') {
+    if (mapping.settle && status === 'finished') {
       const expected = Number(payment.settlementAmount);
       const currencyOk = priceCurrency === 'USD';
       const amountOk = priceAmount !== null && priceAmount + 0.01 >= expected;
@@ -185,7 +187,7 @@ export async function handleNowPaymentsWebhook(
           raw: payload,
         });
       }
-    } else if (status === 'partially_paid') {
+    } else if (mapping.internal === 'UNDERPAID') {
       await prisma.payment.update({
         where: { id: payment.id },
         data: { status: 'UNDERPAID', failureReason: 'Customer paid less than the invoice amount.' },
@@ -196,17 +198,21 @@ export async function handleNowPaymentsWebhook(
         type: 'WARNING',
         link: '/dashboard/transactions',
       });
-    } else if (status === 'failed') {
+    } else if (mapping.internal === 'FAILED') {
       await prisma.payment.update({ where: { id: payment.id }, data: { status: 'FAILED', failureReason: 'NOWPayments reported a failed payment.' } });
-    } else if (status === 'refunded') {
+    } else if (mapping.internal === 'REFUNDED') {
       await prisma.payment.update({ where: { id: payment.id }, data: { status: 'REFUNDED', failureReason: 'Payment refunded by provider.' } });
-    } else if (status === 'expired') {
+    } else if (mapping.internal === 'EXPIRED') {
       if (payment.status === 'PENDING') {
         await prisma.payment.update({ where: { id: payment.id }, data: { status: 'EXPIRED', failureReason: 'Crypto invoice expired.' } });
       }
-    } else if (['waiting', 'confirming', 'confirmed', 'sending'].includes(status)) {
+    } else if (mapping.internal === 'CANCELLED') {
+      if (payment.status === 'PENDING') {
+        await prisma.payment.update({ where: { id: payment.id }, data: { status: 'CANCELLED', failureReason: 'Payment session was cancelled by the provider.' } });
+      }
+    } else if (mapping.internal === 'PENDING') {
       finalStatus = 'IGNORED';
-      note = `Awaiting final confirmation (${status}).`;
+      note = `Awaiting final confirmation (${mapping.label}).`;
     } else {
       finalStatus = 'IGNORED';
       note = `Unhandled provider status: ${status}`;

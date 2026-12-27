@@ -42,13 +42,14 @@ import {
   CATEGORIES,
   CURRENCIES,
   CURRENCY_CODES,
+  PAYMENT_STATUS_LABELS,
   type BillingCycleCode,
   type CurrencyCode,
   type ProductCategoryCode,
 } from '@/lib/constants';
 import { calculateQuote, PricingError, type CatalogProduct, type PricingCoupon } from '@/lib/pricing';
 import type { PricingTier } from '@/lib/pricing-tiers';
-import { formatMoney, mbToGb, roundMoney } from '@/lib/format';
+import { formatDateTime, formatMoney, mbToGb, roundMoney } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 export interface CheckoutViewer {
@@ -82,6 +83,7 @@ interface PaymentInstructions {
   settlementCurrency: CurrencyCode;
   settlementAmount: number;
   settlementExchangeRate: number;
+  settlementRateFetchedAt: string | null;
   checkoutUrl: string | null;
   qrUrl: string | null;
   upiIntent: string | null;
@@ -1243,9 +1245,14 @@ function PaymentPanel({
           <p className="mt-2 font-display text-4xl font-extrabold tracking-[-0.04em] text-ink sm:text-5xl">
             {formatMoney(instructions.settlementAmount, instructions.settlementCurrency)}
           </p>
+          <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-muted">
+            Status: {PAYMENT_STATUS_LABELS[instructions.status] ?? instructions.status}
+          </p>
           {differentCurrency && (
             <p className="mt-2 text-xs text-muted">
-              Your order total is {formatMoney(orderTotal, displayCurrency)}. Settlement is in {instructions.settlementCurrency} at 1 USD = {instructions.settlementCurrency} {instructions.settlementExchangeRate.toFixed(2)}.
+              Estimated conversion. Your order total is {formatMoney(orderTotal, displayCurrency)}. Settlement is in {instructions.settlementCurrency} at 1 USD = {instructions.settlementCurrency} {instructions.settlementExchangeRate.toFixed(2)}.
+              {instructions.settlementRateFetchedAt ? ` Rate updated ${formatDateTime(instructions.settlementRateFetchedAt)}.` : ''}
+              {' '}The final amount is the one shown on the provider invoice.
             </p>
           )}
         </div>

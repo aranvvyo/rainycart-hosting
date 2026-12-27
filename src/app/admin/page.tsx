@@ -18,12 +18,16 @@ const GATEWAY_LABELS: Record<string, string> = { famgateway: 'FamGateway UPI', n
 export default async function AdminOverviewPage() {
   await requireAdminPage();
   const now = new Date();
+  const todayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const sixMonthsAgo = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1));
 
-  const [revenueTotal, revenueMonth, customers, activeServices, pendingOrders, failedProvisioning, pendingPayments, suspendedServices, breakdownRaw, chartPayments, recentActivity, activeServiceRows, openTickets] = await Promise.all([
+  const [revenueTotal, revenueMonth, revenueToday, failedPayments, walletTxCount, customers, activeServices, pendingOrders, failedProvisioning, pendingPayments, suspendedServices, breakdownRaw, chartPayments, recentActivity, activeServiceRows, openTickets] = await Promise.all([
     prisma.payment.aggregate({ where: { status: 'SUCCESS' }, _sum: { baseCurrencyAmount: true } }),
     prisma.payment.aggregate({ where: { status: 'SUCCESS', verifiedAt: { gte: monthStart } }, _sum: { baseCurrencyAmount: true } }),
+    prisma.payment.aggregate({ where: { status: 'SUCCESS', verifiedAt: { gte: todayStart } }, _sum: { baseCurrencyAmount: true } }),
+    prisma.payment.count({ where: { status: { in: ['FAILED', 'UNDERPAID', 'EXPIRED'] } } }),
+    prisma.walletTransaction.count(),
     prisma.user.count({ where: { role: { key: 'CUSTOMER' }, status: 'ACTIVE' } }),
     prisma.hostingService.count({ where: { status: 'ACTIVE' } }),
     prisma.order.count({ where: { status: 'PENDING_PAYMENT' } }),
@@ -39,6 +43,7 @@ export default async function AdminOverviewPage() {
 
   const revenueTotalUsd = Number(revenueTotal._sum.baseCurrencyAmount ?? 0);
   const revenueMonthUsd = Number(revenueMonth._sum.baseCurrencyAmount ?? 0);
+  const revenueTodayUsd = Number(revenueToday._sum.baseCurrencyAmount ?? 0);
   let mrrUsd = 0;
   let supplierExpenseUsd = 0;
   for (const service of activeServiceRows) {
@@ -72,6 +77,9 @@ export default async function AdminOverviewPage() {
   const stats = [
     { label: 'Total revenue', value: formatMoney(revenueTotalUsd, 'USD'), sub: 'Verified payments, USD base value', icon: CircleDollarSign, tone: 'brand' as const, href: '/admin/transactions' },
     { label: 'Revenue this month', value: formatMoney(revenueMonthUsd, 'USD'), sub: `Since ${formatDate(monthStart, { day: 'numeric', month: 'short' })}`, icon: TrendingUp, tone: 'brand' as const, href: '/admin/reports' },
+    { label: "Today's revenue", value: formatMoney(revenueTodayUsd, 'USD'), sub: 'Verified payments since 00:00 UTC', icon: TrendingUp, tone: 'brand' as const, href: '/admin/transactions' },
+    { label: 'Failed payments', value: String(failedPayments), sub: 'Failed, underpaid or expired gateway payments', icon: CreditCard, tone: failedPayments > 0 ? ('danger' as const) : ('neutral' as const), href: '/admin/transactions' },
+    { label: 'Wallet transactions', value: String(walletTxCount), sub: 'Ledger movements across customer wallets', icon: Wallet, tone: 'neutral' as const, href: '/admin/wallets' },
     { label: 'Total customers', value: String(customers), sub: 'Active customer accounts', icon: Users, tone: 'neutral' as const, href: '/admin/customers' },
     { label: 'Active servers', value: String(activeServices), sub: 'VPS, RDP, dedicated and game servers', icon: Server, tone: 'info' as const, href: '/admin/orders' },
     { label: 'Pending orders', value: String(pendingOrders), sub: 'Awaiting payment', icon: Clock, tone: pendingOrders > 0 ? ('warning' as const) : ('neutral' as const), href: '/admin/orders?status=PENDING_PAYMENT' },
