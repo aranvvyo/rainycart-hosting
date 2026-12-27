@@ -47,6 +47,9 @@ async function issueVerificationToken(userId: string, type: 'EMAIL_VERIFY' | 'RE
 function otpResponse(result: Awaited<ReturnType<typeof createOtpChallenge>>) {
   return {
     otpRequired: true,
+    // False when the provider rejected or could not deliver the email. The client must not
+    // present the code step as if a code is on its way.
+    sent: result.sent,
     expiresInSeconds: result.expiresInSeconds,
     cooldown: result.cooldown,
     retryAfterSeconds: result.retryAfterSeconds,
@@ -73,6 +76,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
             password: passwordSchema,
             currency: z.enum(CURRENCY_CODES as [string, ...string[]]).optional(),
             referralCode: z.string().trim().max(40).optional().nullable(),
+            acceptTerms: z.boolean().refine((value) => value === true, { message: 'Please accept the Terms and Privacy Policy to continue.' }),
           })
           .safeParse(body);
         if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the form and try again.', 422);
@@ -85,8 +89,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         const existing = await prisma.user.findUnique({ where: { email: parsed.data.email } });
         if (existing && !verificationRequired) {
           // Same response shape as a new sign-up so the form cannot be used to probe for accounts.
-          // No code is issued and no account fields are changed here.
-          return ok({ email: parsed.data.email, registered: true, redirect: '/login' });
+          // No code is issued and no account fields are changed here. Without a session the
+          // dashboard redirects to sign-in, so an existing account simply lands on the login page.
+          return ok({ email: parsed.data.email, registered: true, redirect: '/dashboard' });
         }
         if (existing) {
           // Do not reveal whether an account exists. Only an unverified pending account with the
@@ -130,9 +135,12 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           }
         }
         if (!verificationRequired) {
+          // Direct sign-in. emailVerifiedAt stays null, so orders, wallet actions and applications
+          // remain blocked until the email is actually verified. Login OTP still applies at every later sign-in.
+          await createSession(user.id, { ip, userAgent: request.headers.get('user-agent') });
           await audit({ userId: user.id, action: 'auth.register_unverified', entity: 'User', entityId: user.id, ip });
-          // No session is created here. The customer signs in with their password as usual.
-          return ok({ email: user.email, registered: true, redirect: '/login' });
+          await notify(user.id, { title: 'Welcome to Swappy', body: 'Your account is ready. Verify your email from your profile to unlock orders and wallet actions.', type: 'SUCCESS', link: '/dashboard' });
+          return ok({ email: user.email, registered: true, redirect: '/dashboard' });
         }
         const otp = await createOtpChallenge({ email: user.email, userId: user.id, purpose: 'REGISTER', ip });
         await audit({ userId: user.id, action: 'auth.register_pending', entity: 'User', entityId: user.id, ip });

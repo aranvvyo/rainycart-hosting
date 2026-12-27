@@ -34,9 +34,48 @@ function Alert({ type = 'error', children }: { type?: 'error' | 'success' | 'inf
   );
 }
 
-function AuthCard({ title, subtitle, children, footer }: { title: string; subtitle: ReactNode; children: ReactNode; footer?: ReactNode }) {
+/** Login | Signup switch shown at the top of the customer auth card. */
+function AuthTabs({ active }: { active: 'login' | 'signup' }) {
+  const tabs = [
+    { key: 'login' as const, label: 'Login', href: '/login' },
+    { key: 'signup' as const, label: 'Signup', href: '/register' },
+  ];
+  return (
+    <div role="tablist" aria-label="Account access" className="mb-6 grid grid-cols-2 gap-1 rounded-xl border border-line bg-surface p-1">
+      {tabs.map((tab) => (
+        <Link
+          key={tab.key}
+          href={tab.href}
+          role="tab"
+          aria-selected={active === tab.key}
+          className={cn(
+            'inline-flex h-10 items-center justify-center rounded-lg text-sm font-bold transition',
+            active === tab.key ? 'bg-brand text-brand-ink shadow-sm' : 'text-muted hover:text-ink'
+          )}
+        >
+          {tab.label}
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+function AuthCard({
+  title,
+  subtitle,
+  children,
+  footer,
+  tabs,
+}: {
+  title: string;
+  subtitle: ReactNode;
+  children: ReactNode;
+  footer?: ReactNode;
+  tabs?: 'login' | 'signup';
+}) {
   return (
     <div className="card-base p-6 sm:p-8">
+      {tabs && <AuthTabs active={tabs} />}
       <h1 className="font-display text-[28px] font-extrabold tracking-[-0.035em] text-ink">{title}</h1>
       <p className="mt-2 text-sm leading-relaxed text-muted">{subtitle}</p>
       <div className="mt-7">{children}</div>
@@ -180,6 +219,11 @@ export function LoginForm({ next, mode = 'customer' }: { next?: string | null; m
         return;
       }
       if (body.data.otpRequired) {
+        // The provider refused the email and no dev code is shown: do not present an empty code step.
+        if (body.data.sent === false && !body.data.cooldown && !body.data.devOtp) {
+          setError('We could not email your sign-in code right now. Wait a few minutes and try again, or contact support if it keeps happening.');
+          return;
+        }
         setStage('otp');
         setOtp('');
         setDevOtp(body.data.devOtp);
@@ -227,6 +271,7 @@ export function LoginForm({ next, mode = 'customer' }: { next?: string | null; m
 
   return (
     <AuthCard
+      tabs={mode === 'admin' || stage === 'otp' ? undefined : 'login'}
       title={stage === 'otp' ? 'Check your email' : mode === 'admin' ? 'Administrator sign in' : 'Welcome back'}
       subtitle={stage === 'otp' ? `Enter the one-time code sent to ${email || 'your email'} to finish signing in.` : mode === 'admin' ? 'Staff accounts only. Sign-in history and failed attempts are recorded.' : 'Sign in to manage your servers, invoices and support tickets.'}
       footer={
@@ -341,6 +386,7 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [referral, setReferral] = useState(referralCode ?? '');
+  const [acceptTerms, setAcceptTerms] = useState(false);
   const [otp, setOtp] = useState('');
   const [stage, setStage] = useState<'form' | 'otp'>('form');
   const [devOtp, setDevOtp] = useState<string | undefined>();
@@ -365,13 +411,17 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
       setError('The two passwords do not match.');
       return;
     }
+    if (stage === 'form' && !acceptTerms) {
+      setError('Please accept the Terms & Conditions and Privacy Policy to continue.');
+      return;
+    }
     setBusy(true);
     try {
       if (stage === 'form') {
         const response = await fetch('/api/auth/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, email, password, currency, referralCode: referral.trim() || undefined }),
+          body: JSON.stringify({ name, email, password, currency, referralCode: referral.trim() || undefined, acceptTerms }),
         });
         const body = await response.json().catch(() => null);
         if (!response.ok || !body?.ok) {
@@ -379,8 +429,8 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
           return;
         }
         if (body.data.registered) {
-          // Verification is switched off on the server: no code step. Send the customer to sign in.
-          window.location.href = '/login';
+          // Verification is switched off on the server: the session is already created, so go straight in.
+          window.location.href = body.data.redirect || '/dashboard';
           return;
         }
         setStage('otp');
@@ -469,8 +519,9 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
 
   return (
     <AuthCard
+      tabs="signup"
       title="Create your account"
-      subtitle="Deploy your first server in minutes. We verify your email with a one-time code before your account becomes active."
+      subtitle="Deploy your first server in minutes."
       footer={
         <>
           Already have an account?{' '}
@@ -502,13 +553,25 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
         <Field label="Referral code (optional)" htmlFor="reg-referral">
           <input id="reg-referral" className="input-base uppercase" placeholder="e.g. AARAV10" value={referral} onChange={(event) => setReferral(event.target.value.toUpperCase())} maxLength={40} disabled={busy} />
         </Field>
-        <Button type="submit" size="lg" className="w-full" disabled={busy}>
-          {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Sending code…</> : <><UserPlus className="h-4 w-4" /> Send verification code</>}
+        <label className="flex items-start gap-3 text-sm leading-relaxed text-muted">
+          <input
+            type="checkbox"
+            checked={acceptTerms}
+            onChange={(event) => setAcceptTerms(event.target.checked)}
+            disabled={busy}
+            required
+            className="mt-1 h-4 w-4 shrink-0 accent-brand"
+          />
+          <span>
+            I have read and agree to the{' '}
+            <Link href="/legal/terms" className="font-semibold text-brand underline-offset-2 hover:underline">Terms &amp; Conditions</Link> and the{' '}
+            <Link href="/legal/privacy" className="font-semibold text-brand underline-offset-2 hover:underline">Privacy Policy</Link>.
+          </span>
+        </label>
+        <Button type="submit" size="lg" className="w-full" disabled={busy || !acceptTerms}>
+          {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Creating account…</> : <><UserPlus className="h-4 w-4" /> Create account</>}
         </Button>
-        <p className="text-center text-[11px] leading-relaxed text-muted">
-          By creating an account you agree to our <Link href="/legal/terms" className="underline underline-offset-2 hover:text-ink">Terms</Link> and{' '}
-          <Link href="/legal/privacy" className="underline underline-offset-2 hover:text-ink">Privacy Policy</Link>. Display currency is set to {currency}; you can change it any time.
-        </p>
+        <p className="text-center text-[11px] leading-relaxed text-muted">Display currency is set to {currency}; you can change it any time.</p>
       </form>
     </AuthCard>
   );
