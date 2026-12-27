@@ -40,8 +40,26 @@
   --info: 96 165 250;
 }
 
-/* Auth pages always use the dark sphere palette, matching the reference screen. */
+/* Auth pages follow the global light/dark theme. Dark keeps the premium sphere palette. */
 .auth-shell {
+  color-scheme: light;
+  --bg: 241 247 244;
+  --surface: 255 255 255;
+  --card: 255 255 255;
+  --elevated: 236 244 239;
+  --ink: 10 24 18;
+  --muted: 72 92 84;
+  --line: 198 216 206;
+  --brand: 0 137 116;
+  --brand-strong: 0 116 98;
+  --neon: 0 155 129;
+  --brand-soft: 219 247 240;
+  --brand-ink: 255 255 255;
+  --danger: 185 28 28;
+  --warning: 161 98 7;
+  --info: 37 99 235;
+}
+.dark .auth-shell {
   color-scheme: dark;
   --bg: 10 17 21;
   --surface: 15 25 29;
@@ -60,13 +78,16 @@
   --info: 96 165 250;
 }
 
-/* Premium black / emerald auth surface (login, signup, password reset, invites). */
-.auth-scene {
-  background-color: #0A1115;
-}
-.auth-scene body,
+/* Auth surface (login, signup, password reset, invites). */
+.auth-scene,
 body:has(.auth-scene) {
-  background-color: #0A1115;
+  background-color: rgb(var(--bg));
+}
+.auth-scene-bg {
+  background:
+    radial-gradient(120% 90% at 16% 8%, rgb(var(--brand) / 0.14), transparent 46%),
+    radial-gradient(90% 80% at 88% 72%, rgb(var(--brand) / 0.16), transparent 55%),
+    linear-gradient(135deg, rgb(var(--bg)) 0%, rgb(var(--surface)) 48%, rgb(var(--bg)) 100%);
 }
 @keyframes auth-float {
   0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
@@ -96,40 +117,52 @@ body:has(.auth-scene) {
   animation: auth-shine 9s linear infinite alternate;
 }
 .auth-glass {
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgb(var(--line) / 0.9);
+  background: linear-gradient(160deg, rgb(var(--card) / 0.94) 0%, rgb(var(--surface) / 0.9) 100%);
+  box-shadow:
+    0 34px 80px -40px rgb(var(--ink) / 0.28),
+    0 1px 0 rgb(255 255 255 / 0.6) inset;
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+.dark .auth-glass {
   background: linear-gradient(160deg, rgba(22, 35, 39, 0.78) 0%, rgba(8, 17, 21, 0.88) 100%);
   box-shadow:
     0 34px 90px -34px rgba(0, 0, 0, 0.92),
     0 0 0 1px rgba(0, 153, 129, 0.08) inset,
     0 1px 0 rgba(255, 255, 255, 0.07) inset;
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
 }
 .auth-label {
   display: block;
   margin-bottom: 7px;
   font-size: 12px;
   font-weight: 600;
-  color: #d7e8e4;
+  color: rgb(var(--ink) / 0.9);
 }
 .auth-input {
   width: 100%;
   height: 48px;
   border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgb(var(--line));
+  background: rgb(var(--surface) / 0.75);
   padding: 0 14px;
   font-size: 14px;
-  color: #f3faf8;
+  color: rgb(var(--ink));
   transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
 }
-.auth-input::placeholder { color: rgba(190, 214, 212, 0.4); }
-.auth-input:hover { border-color: rgba(0, 187, 149, 0.3); }
+.auth-input::placeholder { color: rgb(var(--muted) / 0.6); }
+.auth-input:hover { border-color: rgb(var(--brand) / 0.45); }
 .auth-input:focus {
   outline: none;
-  border-color: #00BB95;
+  border-color: rgb(var(--brand));
+  background: rgb(var(--brand) / 0.05);
+  box-shadow: 0 0 0 4px rgb(var(--brand) / 0.14);
+}
+.dark .auth-input {
+  background: rgba(255, 255, 255, 0.035);
+}
+.dark .auth-input:focus {
   background: rgba(0, 187, 149, 0.055);
-  box-shadow: 0 0 0 4px rgba(0, 187, 149, 0.14);
 }
 .auth-input:disabled { opacity: 0.55; cursor: not-allowed; }
 .auth-input-icon { padding-left: 44px; }
@@ -140,11 +173,11 @@ body:has(.auth-scene) {
   transform: translateY(-50%);
   width: 17px;
   height: 17px;
-  color: rgba(180, 207, 203, 0.55);
+  color: rgb(var(--muted) / 0.75);
   pointer-events: none;
   transition: color 0.2s ease;
 }
-.auth-field:focus-within .auth-icon { color: #3fe0c2; }
+.auth-field:focus-within .auth-icon { color: rgb(var(--brand)); }
 .auth-primary {
   display: inline-flex;
   align-items: center;
@@ -170,25 +203,8 @@ body:has(.auth-scene) {
 }
 .auth-primary:active:not(:disabled) { transform: translateY(0); }
 .auth-primary:disabled { opacity: 0.55; cursor: not-allowed; box-shadow: none; }
-.auth-tab {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 38px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #8fa9a8;
-  transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
-}
-.auth-tab-active {
-  border: 1px solid rgba(0, 187, 149, 0.55);
-  background: linear-gradient(180deg, rgba(0, 187, 149, 0.16), rgba(0, 155, 129, 0.06));
-  color: #d9fff7;
-  box-shadow: 0 0 18px -6px rgba(0, 187, 149, 0.55) inset;
-}
-.auth-link { color: #3fe0c2; font-weight: 600; transition: color 0.2s ease; }
-.auth-link:hover { color: #8ff5e0; text-decoration: underline; text-underline-offset: 3px; }
+.auth-link { color: rgb(var(--brand)); font-weight: 600; transition: color 0.2s ease; }
+.auth-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .auth-alert {
   display: flex;
   align-items: flex-start;
@@ -199,9 +215,12 @@ body:has(.auth-scene) {
   font-size: 13px;
   line-height: 1.5;
 }
-.auth-alert-error { border-color: rgba(248, 113, 113, 0.32); background: rgba(248, 113, 113, 0.09); color: #fca5a5; }
-.auth-alert-success { border-color: rgba(0, 187, 149, 0.32); background: rgba(0, 187, 149, 0.1); color: #b9f7e8; }
-.auth-alert-info { border-color: rgba(96, 165, 250, 0.3); background: rgba(96, 165, 250, 0.09); color: #bfdbfe; }
+.auth-alert-error { border-color: rgb(var(--danger) / 0.35); background: rgb(var(--danger) / 0.08); color: rgb(var(--danger)); }
+.auth-alert-success { border-color: rgb(var(--brand) / 0.35); background: rgb(var(--brand) / 0.1); color: rgb(var(--brand-strong)); }
+.auth-alert-info { border-color: rgb(var(--info) / 0.3); background: rgb(var(--info) / 0.09); color: rgb(var(--info)); }
+.dark .auth-alert-error { color: #fca5a5; }
+.dark .auth-alert-success { color: #b9f7e8; }
+.dark .auth-alert-info { color: #bfdbfe; }
 .auth-checkbox {
   height: 16px;
   width: 16px;
@@ -316,35 +335,19 @@ body {
   }
 }
 
-/* Nexus console theme: dark green control-center surfaces for dashboards and admin (matches the V2 design).
-   Scoped to the app shell so public and auth pages keep the light/dark theme switch. */
+/* Console surfaces for dashboards and admin. They follow the global light/dark theme tokens. */
 .nexus {
-  color-scheme: dark;
-  --bg: 4 10 8;
-  --surface: 7 17 13;
-  --card: 11 25 19;
-  --elevated: 16 36 27;
-  --ink: 237 247 242;
-  --muted: 139 163 152;
-  --line: 27 54 42;
-  --brand: 55 224 130;
-  --brand-strong: 86 240 156;
-  --neon: 128 255 188;
-  --brand-soft: 15 48 31;
-  --brand-ink: 3 15 8;
-  --danger: 248 113 113;
-  --warning: 250 204 21;
-  --info: 96 165 250;
+  color: inherit;
+  --bg: inherit;
 }
-.nexus body,
 body:has(.nexus) {
-  background-color: rgb(4 10 8);
+  background-color: rgb(var(--bg));
 }
 .nexus-panel {
   border-radius: 1.25rem;
   border: 1px solid rgb(var(--line) / 0.9);
-  background: linear-gradient(180deg, rgb(var(--card)) 0%, rgb(9 21 16) 100%);
-  box-shadow: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 24px 48px -32px rgb(0 0 0 / 0.8);
+  background: rgb(var(--card));
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 24px 48px -36px rgb(var(--ink) / 0.22);
 }
 .nexus-glow {
   background: radial-gradient(600px circle at 20% 0%, rgb(var(--brand) / 0.12), transparent 60%);
@@ -385,6 +388,27 @@ body:has(.nexus) {
   *::after {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* Theme switch smoothing: short color-only transition on themed elements. No layout change. */
+html.theme-transition *,
+html.theme-transition *::before,
+html.theme-transition *::after {
+  transition:
+    background-color 0.3s ease,
+    border-color 0.3s ease,
+    color 0.3s ease,
+    fill 0.3s ease,
+    stroke 0.3s ease,
+    box-shadow 0.3s ease !important;
+  transition-delay: 0s !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html.theme-transition *,
+  html.theme-transition *::before,
+  html.theme-transition *::after {
     transition-duration: 0.001ms !important;
   }
 }

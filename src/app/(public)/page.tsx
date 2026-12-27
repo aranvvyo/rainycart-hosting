@@ -399,7 +399,7 @@ export default async function HomePage() {
                   icon={MessageSquareQuote}
                   title="Our first customer stories are on the way"
                   description="Be among our first featured customers. If you recently set up a server, share your thoughts from your dashboard and we will showcase your story here."
-                  action={<ButtonLink href="/dashboard/tickets" variant="secondary" size="md" className="border-[#111827] bg-[#111827] text-white hover:border-[#1f2937] hover:bg-[#1f2937] hover:text-white">Share feedback</ButtonLink>}
+                  action={<ButtonLink href="/dashboard/tickets" variant="secondary" size="md">Share feedback</ButtonLink>}
                 />
               </div>
             </div>

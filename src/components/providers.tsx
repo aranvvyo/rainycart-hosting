@@ -21,24 +21,34 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     document.documentElement.dataset.theme = initial;
   }, []);
 
-  const setTheme = useCallback((next: 'dark' | 'light') => {
-    setThemeState(next);
-    document.documentElement.classList.toggle('dark', next === 'dark');
-    document.documentElement.dataset.theme = next;
+  const applyTheme = useCallback((next: 'dark' | 'light') => {
+    const root = document.documentElement;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reduceMotion) {
+      root.classList.add('theme-transition');
+      window.setTimeout(() => root.classList.remove('theme-transition'), 400);
+    }
+    root.classList.toggle('dark', next === 'dark');
+    root.dataset.theme = next;
     window.localStorage.setItem('rc_theme', next);
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', next === 'dark' ? '#080B0D' : '#F3F6F3');
   }, []);
 
+  const setTheme = useCallback(
+    (next: 'dark' | 'light') => {
+      setThemeState(next);
+      applyTheme(next);
+    },
+    [applyTheme]
+  );
+
   const toggleTheme = useCallback(() => {
     setThemeState((current) => {
       const next = current === 'dark' ? 'light' : 'dark';
-      document.documentElement.classList.toggle('dark', next === 'dark');
-      document.documentElement.dataset.theme = next;
-      window.localStorage.setItem('rc_theme', next);
-      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', next === 'dark' ? '#080B0D' : '#F3F6F3');
+      applyTheme(next);
       return next;
     });
-  }, []);
+  }, [applyTheme]);
 
   return <ThemeContext.Provider value={{ theme, toggleTheme, setTheme }}>{children}</ThemeContext.Provider>;
 }

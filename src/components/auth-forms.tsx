@@ -37,8 +37,8 @@ function Alert({ type = 'error', children }: { type?: 'error' | 'success' | 'inf
 function AuthHeader({ title, subtitle }: { title: string; subtitle: ReactNode }) {
   return (
     <div className="text-center">
-      <h1 className="font-display text-[30px] font-extrabold tracking-[-0.035em] text-white sm:text-[34px]">{title}</h1>
-      <p className="mx-auto mt-2 max-w-[340px] text-[13px] leading-relaxed text-[#8fa9a8]">{subtitle}</p>
+      <h1 className="font-display text-[30px] font-extrabold tracking-[-0.035em] text-ink sm:text-[34px]">{title}</h1>
+      <p className="mx-auto mt-2 max-w-[340px] text-[13px] leading-relaxed text-muted">{subtitle}</p>
     </div>
   );
 }
@@ -49,7 +49,7 @@ function AuthCard({ title, subtitle, children, footer }: { title: string; subtit
       <AuthHeader title={title} subtitle={subtitle} />
       <div className="auth-glass mt-6 rounded-[26px] p-5 sm:p-7">
         {children}
-        {footer && <div className="mt-6 text-center text-[13px] text-[#8fa9a8]">{footer}</div>}
+        {footer && <div className="mt-6 text-center text-[13px] text-muted">{footer}</div>}
       </div>
     </div>
   );
@@ -95,7 +95,7 @@ function PasswordInput({
         type="button"
         onClick={() => setShow((current) => !current)}
         aria-label={show ? 'Hide password' : 'Show password'}
-        className="absolute right-3 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#8fa9a8] transition hover:bg-white/[0.06] hover:text-white"
+        className="absolute right-3 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted transition hover:bg-elevated hover:text-ink"
         tabIndex={-1}
       >
         {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -134,7 +134,7 @@ function OtpField({ id, value, onChange, disabled }: { id: string; value: string
           disabled={disabled}
         />
       </div>
-      <p className="mt-2 text-[11px] text-[#8fa9a8]">Enter the 6-digit code we emailed you. It expires in a few minutes.</p>
+      <p className="mt-2 text-[11px] text-muted">Enter the 6-digit code we emailed you. It expires in a few minutes.</p>
     </div>
   );
 }
@@ -218,7 +218,7 @@ export function LoginForm({ next, mode = 'customer', registered = false }: { nex
       }
     >
       {isAdmin && (
-        <div className="mb-5 flex items-center gap-2 rounded-2xl border border-[#00BB95]/25 bg-[#009B81]/10 px-3.5 py-2.5 text-xs font-semibold text-[#8ff5e0]">
+        <div className="mb-5 flex items-center gap-2 rounded-2xl border border-brand/25 bg-brand-soft/70 px-3.5 py-2.5 text-xs font-semibold text-brand">
           <ShieldCheck className="h-4 w-4 shrink-0" /> Administrator console · restricted access
         </div>
       )}
@@ -229,12 +229,6 @@ export function LoginForm({ next, mode = 'customer', registered = false }: { nex
       )}
       <form onSubmit={submit} className="space-y-4">
         {error && <Alert>{error}</Alert>}
-        {!isAdmin && (
-          <div className="grid grid-cols-2 gap-1 rounded-2xl border border-white/[0.06] bg-white/[0.02] p-1" role="tablist" aria-label="Sign-in method">
-            <span className="auth-tab auth-tab-active" role="tab" aria-selected="true">Email account</span>
-            <button type="button" disabled className="auth-tab cursor-not-allowed opacity-45" title="Phone sign-in is not available yet">Phone number</button>
-          </div>
-        )}
         <div>
           <label className="auth-label" htmlFor="login-email">Email</label>
           <div className="auth-field relative">
@@ -256,7 +250,7 @@ export function LoginForm({ next, mode = 'customer', registered = false }: { nex
           <label className="auth-label" htmlFor="login-password">Password</label>
           <PasswordInput id="login-password" value={password} onChange={setPassword} autoComplete="current-password" disabled={busy} />
           <div className="mt-2 flex justify-end">
-            <Link href={isAdmin ? '/forgot-password?staff=1' : '/forgot-password'} className="text-[11px] font-semibold text-[#3fe0c2] transition hover:text-[#8ff5e0]">
+            <Link href={isAdmin ? '/forgot-password?staff=1' : '/forgot-password'} className="text-[11px] font-semibold text-brand transition hover:underline">
               Forgot Password?
             </Link>
           </div>
@@ -280,10 +274,10 @@ export function LoginForm({ next, mode = 'customer', registered = false }: { nex
                 disabled={busy}
               />
             </div>
-            <p className="mt-2 text-[11px] text-[#8fa9a8]">Enter the 6-digit code from your authenticator app.</p>
+            <p className="mt-2 text-[11px] text-muted">Enter the 6-digit code from your authenticator app.</p>
           </div>
         )}
-        <label className="flex cursor-pointer items-center gap-2.5 text-[12px] text-[#b9cfcc]">
+        <label className="flex cursor-pointer items-center gap-2.5 text-[12px] text-muted">
           <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} className="auth-checkbox" disabled={busy} />
           Remember me on this device
         </label>
@@ -295,8 +289,8 @@ export function LoginForm({ next, mode = 'customer', registered = false }: { nex
           )}
         </button>
       </form>
-      <p className="mt-5 flex items-center justify-center gap-1.5 text-center text-[11px] leading-relaxed text-[#6f8a8c]">
-        <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#00BB95]" />
+      <p className="mt-5 flex items-center justify-center gap-1.5 text-center text-[11px] leading-relaxed text-muted">
+        <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-brand" />
         {isAdmin ? 'Encrypted session, rate-limited sign-in and logged access.' : 'Secure session with rate-limited sign-in.'}
       </p>
     </AuthCard>
@@ -318,32 +312,32 @@ function strengthScore(password: string) {
 function PasswordStrength({ password }: { password: string }) {
   const score = strengthScore(password);
   const labels = ['', 'Weak', 'Fair', 'Good', 'Strong'];
-  const tones = ['bg-white/10', 'bg-rose-400', 'bg-amber-400', 'bg-[#00BB95]', 'bg-[#4df0d0]'];
+  const tones = ['bg-elevated', 'bg-rose-500', 'bg-amber-500', 'bg-brand', 'bg-brand-strong'];
   const longEnough = password.length >= 8;
   return (
     <div className="mt-2.5 space-y-2">
       <div className="grid grid-cols-4 gap-1.5" aria-hidden="true">
         {[1, 2, 3, 4].map((step) => (
-          <span key={step} className={cn('h-1 rounded-full transition-colors duration-300', score >= step ? tones[score] : 'bg-white/10')} />
+          <span key={step} className={cn('h-1 rounded-full transition-colors duration-300', score >= step ? tones[score] : 'bg-elevated')} />
         ))}
       </div>
-      <div className="flex items-center justify-between text-[11px] text-[#8fa9a8]">
+      <div className="flex items-center justify-between text-[11px] text-muted">
         <span>Password strength</span>
-        <span className={cn('font-semibold', score >= 3 ? 'text-[#4df0d0]' : score === 2 ? 'text-amber-300' : score === 1 ? 'text-rose-300' : 'text-[#6f8a8c]')}>
+        <span className={cn('font-semibold', score >= 3 ? 'text-brand' : score === 2 ? 'text-amber-600 dark:text-amber-300' : score === 1 ? 'text-rose-600 dark:text-rose-300' : 'text-muted')}>
           {password ? labels[score] || 'Weak' : '—'}
         </span>
       </div>
-      <ul className="space-y-1 text-[11px] text-[#8fa9a8]">
+      <ul className="space-y-1 text-[11px] text-muted">
         <li className="flex items-center gap-1.5">
-          {longEnough ? <CheckCircle2 className="h-3.5 w-3.5 text-[#00BB95]" /> : <span className="h-1.5 w-1.5 rounded-full bg-white/25" />}
+          {longEnough ? <CheckCircle2 className="h-3.5 w-3.5 text-brand" /> : <span className="h-1.5 w-1.5 rounded-full bg-muted/40" />}
           At least 8 characters
         </li>
         <li className="flex items-center gap-1.5">
-          {password.length >= 12 ? <CheckCircle2 className="h-3.5 w-3.5 text-[#00BB95]" /> : <span className="h-1.5 w-1.5 rounded-full bg-white/25" />}
+          {password.length >= 12 ? <CheckCircle2 className="h-3.5 w-3.5 text-brand" /> : <span className="h-1.5 w-1.5 rounded-full bg-muted/40" />}
           12+ characters is stronger
         </li>
         <li className="flex items-center gap-1.5">
-          {/[A-Za-z]/.test(password) && /[\d\W]/.test(password) ? <CheckCircle2 className="h-3.5 w-3.5 text-[#00BB95]" /> : <span className="h-1.5 w-1.5 rounded-full bg-white/25" />}
+          {/[A-Za-z]/.test(password) && /[\d\W]/.test(password) ? <CheckCircle2 className="h-3.5 w-3.5 text-brand" /> : <span className="h-1.5 w-1.5 rounded-full bg-muted/40" />}
           Mix letters with numbers or symbols
         </li>
       </ul>
@@ -483,7 +477,7 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
               type="button"
               disabled={busy || cooldown > 0}
               onClick={() => void resend()}
-              className={cn('font-semibold', cooldown > 0 || busy ? 'cursor-not-allowed text-[#6f8a8c]' : 'auth-link')}
+              className={cn('font-semibold', cooldown > 0 || busy ? 'cursor-not-allowed text-muted' : 'auth-link')}
             >
               {cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
             </button>
@@ -529,9 +523,9 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
         <div>
           <label className="auth-label" htmlFor="reg-confirm">Confirm password</label>
           <PasswordInput id="reg-confirm" value={confirm} onChange={setConfirm} placeholder="Re-enter your password" autoComplete="new-password" disabled={busy} />
-          {confirm && confirm !== password && <p className="mt-1.5 text-[11px] text-rose-300">Passwords do not match.</p>}
+          {confirm && confirm !== password && <p className="mt-1.5 text-[11px] text-rose-600 dark:text-rose-300">Passwords do not match.</p>}
         </div>
-        <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-white/[0.08] bg-white/[0.025] px-3.5 py-3 text-[12px] leading-relaxed text-[#a9c0be]">
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-line bg-elevated/40 px-3.5 py-3 text-[12px] leading-relaxed text-muted">
           <input
             type="checkbox"
             checked={acceptedTerms}
@@ -690,7 +684,7 @@ export function ResetForm({ token }: { token?: string | null }) {
         <div>
           <label className="auth-label" htmlFor="reset-confirm">Confirm new password</label>
           <PasswordInput id="reset-confirm" value={confirm} onChange={setConfirm} placeholder="Re-enter your new password" autoComplete="new-password" disabled={busy} />
-          {confirm && confirm !== password && <p className="mt-1.5 text-[11px] text-rose-300">Passwords do not match.</p>}
+          {confirm && confirm !== password && <p className="mt-1.5 text-[11px] text-rose-600 dark:text-rose-300">Passwords do not match.</p>}
         </div>
         <button type="submit" className="auth-primary" disabled={busy || !token}>
           {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Updating…</> : <>Update Password <ArrowRight className="h-4 w-4" /></>}
@@ -742,13 +736,13 @@ export function VerifyForm({ token }: { token?: string | null }) {
     >
       {state === 'working' && (
         <div className="auth-alert auth-alert-info">
-          <Loader2 className="h-5 w-5 shrink-0 animate-spin text-[#3fe0c2]" /> Checking your verification token…
+          <Loader2 className="h-5 w-5 shrink-0 animate-spin text-brand" /> Checking your verification token…
         </div>
       )}
       {state === 'error' && <Alert>{error}</Alert>}
       {state === 'done' && (
         <div className="auth-alert auth-alert-success">
-          <CheckCircle2 className="h-5 w-5 shrink-0 text-[#3fe0c2]" /> Your account is ready.
+          <CheckCircle2 className="h-5 w-5 shrink-0 text-brand" /> Your account is ready.
         </div>
       )}
       <div className="mt-5 flex flex-col gap-2.5">
@@ -757,7 +751,7 @@ export function VerifyForm({ token }: { token?: string | null }) {
             Open Dashboard <ArrowRight className="h-4 w-4" />
           </button>
         )}
-        <Link href="/login" className="auth-primary !bg-none !border !border-white/10 !bg-white/[0.04] !text-white !shadow-none hover:!bg-white/[0.07]">
+        <Link href="/login" className="inline-flex h-12 w-full items-center justify-center rounded-[14px] border border-line bg-card text-sm font-bold text-ink transition hover:border-brand/40 hover:bg-elevated">
           Go to Sign In
         </Link>
       </div>

@@ -63,12 +63,12 @@ export function SpendChart({ data, currencySymbol }: { data: SpendPoint[]; curre
       <svg viewBox={`0 0 ${W} ${H}`} className="h-[220px] w-full overflow-visible" role="img" aria-label={`Verified spending over the last six months, total ${fmt(total)}`}>
         <defs>
           <linearGradient id={`area-${uid}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#37e08a" stopOpacity="0.42" />
-            <stop offset="100%" stopColor="#37e08a" stopOpacity="0.02" />
+            <stop offset="0%" stopColor="rgb(var(--brand))" stopOpacity="0.42" />
+            <stop offset="100%" stopColor="rgb(var(--brand))" stopOpacity="0.02" />
           </linearGradient>
           <linearGradient id={`line-${uid}`} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="#1fb98a" />
-            <stop offset="100%" stopColor="#5bf0a4" />
+            <stop offset="0%" stopColor="rgb(var(--brand))" />
+            <stop offset="100%" stopColor="rgb(var(--brand-strong))" />
           </linearGradient>
         </defs>
         {[0.25, 0.5, 0.75, 1].map((ratio) => (
@@ -78,11 +78,11 @@ export function SpendChart({ data, currencySymbol }: { data: SpendPoint[]; curre
             x2={W - padR}
             y1={padT + innerH - innerH * ratio}
             y2={padT + innerH - innerH * ratio}
-            stroke="rgb(255 255 255 / 0.06)"
+            stroke="rgb(var(--line) / 0.7)"
             strokeDasharray="3 5"
           />
         ))}
-        <line x1={padL} x2={W - padR} y1={padT + innerH} y2={padT + innerH} stroke="rgb(255 255 255 / 0.12)" />
+        <line x1={padL} x2={W - padR} y1={padT + innerH} y2={padT + innerH} stroke="rgb(var(--line))" />
         <path d={area} fill={`url(#area-${uid})`} />
         <path d={line} fill="none" stroke={`url(#line-${uid})`} strokeWidth="2.4" strokeLinecap="round" />
         {points.map((point, index) => {
@@ -101,11 +101,11 @@ export function SpendChart({ data, currencySymbol }: { data: SpendPoint[]; curre
               />
               {(selected || index === points.length - 1) && (
                 <>
-                  <circle cx={point.x} cy={point.y} r="7" fill="#37e08a" opacity="0.18" />
-                  <circle cx={point.x} cy={point.y} r="3.4" fill="#8fffc4" stroke="#04100c" strokeWidth="1.5" />
+                  <circle cx={point.x} cy={point.y} r="7" fill="rgb(var(--brand))" opacity="0.18" />
+                  <circle cx={point.x} cy={point.y} r="3.4" fill="rgb(var(--brand-strong))" stroke="rgb(var(--card))" strokeWidth="1.5" />
                 </>
               )}
-              <text x={point.x} y={H - 8} textAnchor="middle" fontSize="10" fill="rgb(139 163 152)" fontWeight="600">
+              <text x={point.x} y={H - 8} textAnchor="middle" fontSize="10" fill="rgb(var(--muted))" fontWeight="600">
                 {point.label}
               </text>
             </g>
@@ -113,11 +113,11 @@ export function SpendChart({ data, currencySymbol }: { data: SpendPoint[]; curre
         })}
         {active && (
           <g transform={`translate(${Math.min(W - 128, Math.max(0, active.x - 56))}, ${Math.max(0, active.y - 46)})`}>
-            <rect width="116" height="38" rx="10" fill="#07130f" stroke="rgb(55 224 130 / 0.4)" />
-            <text x="10" y="15" fontSize="9" fill="rgb(139 163 152)" fontWeight="700">
+            <rect width="116" height="38" rx="10" fill="rgb(var(--card))" stroke="rgb(var(--brand) / 0.4)" />
+            <text x="10" y="15" fontSize="9" fill="rgb(var(--muted))" fontWeight="700">
               {active.label.toUpperCase()}
             </text>
-            <text x="10" y="30" fontSize="12" fill="#e8fff5" fontWeight="800">
+            <text x="10" y="30" fontSize="12" fill="rgb(var(--ink))" fontWeight="800">
               {fmt(active.value)}
             </text>
           </g>

@@ -235,7 +235,7 @@ export default async function DashboardOverviewPage() {
                 <div key={row.label} className="flex items-center gap-4">
                   <span className="relative flex h-14 w-14 shrink-0 items-center justify-center">
                     <svg viewBox="0 0 54 54" className="h-14 w-14 -rotate-90">
-                      <circle cx="27" cy="27" r="22" fill="none" stroke="rgb(255 255 255 / 0.07)" strokeWidth="4.5" />
+                      <circle cx="27" cy="27" r="22" fill="none" stroke="rgb(var(--line))" strokeWidth="4.5" />
                       <circle
                         cx="27"
                         cy="27"
