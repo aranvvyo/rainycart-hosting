@@ -14,6 +14,7 @@ export const ADMIN_SECTION_PERMISSIONS: Record<string, PermissionKey | null> = {
   'game-servers': 'products.manage',
   suppliers: 'suppliers.manage',
   pterodactyl: 'suppliers.manage',
+  soulixer: 'customers.manage',
   gateways: 'payments.manage',
   crypto: 'payments.manage',
   currency: 'settings.manage',

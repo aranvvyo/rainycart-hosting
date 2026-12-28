@@ -3,9 +3,11 @@ import { notFound, redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { ArrowLeft, Gamepad2, LifeBuoy, Server } from 'lucide-react';
 import { CancelServiceButton, RenewButton } from '@/components/service-actions';
-import { Badge, ButtonLink, PageHeader, StatusBadge } from '@/components/ui';
+import { Badge, ButtonLink, EmptyState, PageHeader, StatusBadge } from '@/components/ui';
+import { SoulixerServicePanel } from '@/components/soulixer/service-panel';
 import { ServiceDetailClient, type ServiceDetailData } from '@/components/service-detail-client';
-import { getViewer } from '@/lib/auth';
+import { can, getViewer, isStaff } from '@/lib/auth';
+import { checkServiceOperation, findServiceOperation, isSoulixerAdmin } from '@/lib/soulixer-ops';
 import { SERVICE_STATUS_LABELS, type CurrencyCode } from '@/lib/constants';
 import { getEffectiveRates } from '@/lib/currency';
 import { formatMoney, roundMoney, titleCase } from '@/lib/format';
@@ -18,6 +20,43 @@ export default async function ServiceDetailPage({ params }: { params: Promise<{ 
   const viewer = await getViewer();
   if (!viewer) redirect('/login');
   const { id } = await params;
+
+  // Soulixer services use their numeric Soulixer service ID. Access is checked here on the server.
+  if (/^\d+$/.test(id)) {
+    const serviceId = Number(id);
+    const assignment = await prisma.soulixerAssignment.findUnique({ where: { serviceId } });
+    const ctx = {
+      userId: viewer.id,
+      roleKey: viewer.role.key,
+      isStaff: isStaff(viewer),
+      canManageCustomers: can(viewer, 'customers.manage'),
+      assignment: assignment ? { userId: assignment.userId, status: assignment.status } : null,
+    };
+    const operation = findServiceOperation('GET', []);
+    const access = operation ? checkServiceOperation(ctx, operation) : null;
+    if (!access || !access.allowed) {
+      if (!access || access.status === 404) notFound();
+      return (
+        <div className="card-base">
+          <EmptyState icon={Server} title="Service unavailable" description={access.reason} action={<ButtonLink href="/dashboard/services" size="md">Back to services</ButtonLink>} />
+        </div>
+      );
+    }
+    return (
+      <div>
+        <Link href="/dashboard/services" className="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-muted transition hover:text-ink">
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> All services
+        </Link>
+        <SoulixerServicePanel
+          serviceId={serviceId}
+          serviceName={assignment?.name ?? `Soulixer service #${serviceId}`}
+          canAdmin={isSoulixerAdmin(ctx)}
+          ownerOverride={access.ownerOverride}
+        />
+      </div>
+    );
+  }
+
   const service = await prisma.hostingService.findFirst({
     where: { id, userId: viewer.id, archivedAt: null },
     include: { pterodactylPanel: true, pterodactylMapping: true, product: true },

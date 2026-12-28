@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 const files = [
   'prisma/migrations/0004_admin_team_refunds_health/migration.sql',
   'prisma/migrations/0005_profile_media_archiving/migration.sql',
+  'prisma/migrations/0006_soulixer_services/migration.sql',
 ];
 
 for (const file of files) {

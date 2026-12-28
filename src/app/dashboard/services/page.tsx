@@ -5,6 +5,7 @@ import { ArrowRight, ExternalLink, Gamepad2, LifeBuoy, MapPin, Monitor, PlusCirc
 import { CategoryIcon } from '@/components/category-icon';
 import { Stagger } from '@/components/motion';
 import { CancelServiceButton, CopyField, ReinstallButton, RenewButton } from '@/components/service-actions';
+import { SoulixerRequestForm } from '@/components/soulixer/request-form';
 import { Badge, ButtonLink, EmptyState, PageHeader, StatusBadge } from '@/components/ui';
 import { getViewer } from '@/lib/auth';
 import { BILLING_CYCLES, CURRENCIES, SERVICE_STATUS_LABELS, type BillingCycleCode, type CurrencyCode } from '@/lib/constants';
@@ -18,9 +19,10 @@ export const metadata: Metadata = { title: 'My Services' };
 export default async function ServicesPage() {
   const viewer = await getViewer();
   if (!viewer) redirect('/login?next=/dashboard/services');
-  const [services, ratesResult] = await Promise.all([
+  const [services, ratesResult, soulixerServices] = await Promise.all([
     prisma.hostingService.findMany({ where: { userId: viewer.id, archivedAt: null }, orderBy: { createdAt: 'desc' }, include: { pterodactylMapping: true } }),
     getEffectiveRates(),
+    prisma.soulixerAssignment.findMany({ where: { userId: viewer.id, status: { in: ['ACTIVE', 'PAUSED'] } }, orderBy: { createdAt: 'desc' } }),
   ]);
   const currency = viewer.currency as CurrencyCode;
   const rate = ratesResult.rates[currency] || 1;
@@ -32,6 +34,45 @@ export default async function ServicesPage() {
         description="Every server you own, with the actions your provider actually supports. VPS and RDP services are managed manually by our team; game servers connect to Pterodactyl."
         actions={<ButtonLink href="/pricing" size="md"><PlusCircle className="h-4 w-4" /> Order new service</ButtonLink>}
       />
+
+      <section id="soulixer" className="mb-8 space-y-4" aria-labelledby="soulixer-services-heading">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 id="soulixer-services-heading" className="font-display text-xl font-bold tracking-tight text-ink">Soulixer game services</h2>
+            <p className="mt-1 text-sm text-muted">Servers assigned to your account. Open one for the console, files, databases, backups, schedules, network and startup settings.</p>
+          </div>
+        </div>
+        {soulixerServices.length === 0 ? (
+          <div className="card-base px-5 py-6 text-sm text-muted">No Soulixer service is assigned to your account yet. You can request one below.</div>
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2">
+            {soulixerServices.map((service) => (
+              <article key={service.id} className="card-base flex flex-col justify-between gap-3 p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-brand/20 bg-brand-soft text-brand"><Terminal className="h-5 w-5" aria-hidden="true" /></span>
+                    <div className="min-w-0">
+                      <h3 className="truncate font-display text-base font-bold text-ink">{service.name}</h3>
+                      <p className="mt-0.5 text-[11px] text-muted">Soulixer service #{service.serviceId}{service.product ? ` · ${service.product}` : ''}{service.expiresAt ? ` · expires ${formatDate(service.expiresAt)}` : ''}</p>
+                    </div>
+                  </div>
+                  <Badge variant={service.status === 'ACTIVE' ? 'success' : 'warning'}>{service.status === 'ACTIVE' ? 'Active' : 'Paused'}</Badge>
+                </div>
+                {service.status === 'PAUSED' ? (
+                  <p className="text-xs font-semibold text-warning">This service is paused by an administrator. Contact support for help.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    <Link href={`/dashboard/services/${service.serviceId}`} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand px-3.5 text-xs font-bold text-brand-ink transition hover:bg-brand-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50">
+                      Manage service <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Link>
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+        <SoulixerRequestForm />
+      </section>
 
       {services.length === 0 ? (
         <div className="card-base">

@@ -26,6 +26,7 @@ const groups: (ShellNavGroup & { items: (ShellNavItem & { perm?: string })[] })[
       { href: '/admin/game-servers', label: 'Game Server Plans', icon: Gamepad2, perm: 'products.manage' },
       { href: '/admin/suppliers', label: 'Suppliers', icon: ListTree, perm: 'suppliers.manage' },
       { href: '/admin/pterodactyl', label: 'Pterodactyl Panels', icon: Plug, perm: 'suppliers.manage' },
+      { href: '/admin/soulixer', label: 'Soulixer Services', icon: Server, perm: 'customers.manage' },
     ],
   },
   {

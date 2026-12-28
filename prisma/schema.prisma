@@ -287,6 +287,8 @@ model User {
   refundRequests     RefundRequest[]     @relation("RefundRequester")
   refundsProcessed   RefundRequest[]     @relation("RefundProcessor")
   loginEvents        LoginEvent[]
+  soulixerAssignments SoulixerAssignment[]
+  soulixerOrderRequests SoulixerOrderRequest[]
 
   @@index([roleId])
   @@index([status])
@@ -1159,6 +1161,46 @@ model AuditLog {
   @@index([entity, entityId])
   @@index([action, entityId, createdAt])
   @@index([createdAt])
+}
+
+/// Links a purchased Soulixer service to a Swappy customer. Access is checked on the server for every request.
+model SoulixerAssignment {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  serviceId    Int       @unique
+  name         String
+  uuid         String?
+  product      String?
+  panelId      Int?
+  status       String    @default("ACTIVE")
+  expiresAt    DateTime?
+  assignedById String?
+  pausedAt     DateTime?
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([userId, status])
+  @@index([status])
+}
+
+/// Customer request for a Soulixer service. Reviewed by an admin in the Swappy database.
+model SoulixerOrderRequest {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  serviceName  String
+  note         String?
+  status       String    @default("PENDING")
+  reviewedById String?
+  reviewedAt   DateTime?
+  decisionNote String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
 }
 
 model BackgroundJob {

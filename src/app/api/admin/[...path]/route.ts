@@ -32,6 +32,9 @@ import { sanitizeTierConfig, PRICING_TIER_IDS } from '@/lib/pricing-tiers';
 import { getHomepageContent } from '@/lib/homepage-server';
 import { sanitizeHomepageContent } from '@/lib/homepage';
 import { parseTicketAttachment } from '@/lib/ticket-files';
+import { adjustCustomerBalance, decideServiceRequest, setCustomerStatus } from '@/lib/soulixer-admin';
+import { assignmentActionSchema, assignServiceSchema, balanceAdjustSchema, customerStatusSchema, decisionSchema } from '@/lib/soulixer-validation';
+import { SoulixerError, soulixerApi } from '@/lib/soulixer';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,6 +53,7 @@ const PERMISSION_FOR: Record<string, PermissionKey> = {
   diagnostics: 'settings.manage',
   pricing: 'settings.manage',
   homepage: 'settings.manage',
+  soulixer: 'customers.manage',
 };
 
 function guard(user: AuthUser, segment: string) {
@@ -275,6 +279,133 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
   const [seg, id, action] = path;
 
   try {
+    /* --------------------------- Soulixer services -------------------------- */
+    if (seg === 'soulixer') {
+      const section = path[1];
+      const actionId = path[2];
+      const verb = path[3];
+
+      // Customer balance: always through the wallet ledger, with a reason and idempotency key.
+      if (section === 'balance' && path.length === 2) {
+        const parsed = balanceAdjustSchema.safeParse(body);
+        if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the balance values.', 422);
+        const target = await prisma.user.findUnique({ where: { id: parsed.data.userId }, select: { id: true, name: true, email: true } });
+        if (!target) return fail('Customer not found.', 404);
+        let result;
+        try {
+          result = await adjustCustomerBalance({ adminId: user.id, userId: target.id, amountUsd: parsed.data.amountUsd, reason: parsed.data.reason, idempotencyKey: parsed.data.idempotencyKey });
+        } catch (error) {
+          if (error instanceof WalletError) return fail(error.message, error.status === 402 ? 409 : error.status);
+          throw error;
+        }
+        const amount = Math.round(parsed.data.amountUsd * 100) / 100;
+        if (!result.duplicate) {
+          await notify(target.id, {
+            title: 'Wallet adjusted',
+            body: `An administrator ${amount > 0 ? 'credited' : 'debited'} $${Math.abs(amount).toFixed(2)}: ${parsed.data.reason}`,
+            type: amount > 0 ? 'SUCCESS' : 'WARNING',
+            link: '/dashboard/wallet',
+          });
+        }
+        await audit({
+          userId: user.id,
+          action: 'soulixer.balance_adjusted',
+          entity: 'Wallet',
+          entityId: target.id,
+          metadata: { result: result.duplicate ? 'duplicate' : 'success', amountUsd: amount, reason: parsed.data.reason, idempotencyKey: parsed.data.idempotencyKey, txRef: result.txRef },
+          ip,
+        });
+        return ok({ ...result, userId: target.id });
+      }
+
+      if (section === 'customers' && actionId && (verb === 'suspend' || verb === 'unsuspend') && path.length === 4) {
+        const parsed = customerStatusSchema.safeParse({ userId: actionId, action: verb, reason: body?.reason ?? null });
+        if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the status change.', 422);
+        try {
+          const result = await setCustomerStatus({ adminId: user.id, adminRoleKey: user.role.key, targetUserId: parsed.data.userId, action: parsed.data.action, reason: parsed.data.reason ?? null, ip });
+          return ok(result);
+        } catch (error) {
+          if (error instanceof WalletError) return fail(error.message, error.status);
+          throw error;
+        }
+      }
+
+      if (section === 'assignments' && actionId === 'create' && path.length === 3) {
+        const parsed = assignServiceSchema.safeParse(body);
+        if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the assignment form.', 422);
+        const customer = parsed.data.userId
+          ? await prisma.user.findUnique({ where: { id: parsed.data.userId }, select: { id: true, email: true, status: true } })
+          : await prisma.user.findUnique({ where: { email: (parsed.data.customerEmail ?? '').toLowerCase() }, select: { id: true, email: true, status: true } });
+        if (!customer) return fail('Customer not found. Use the email address of an existing Swappy account.', 404);
+        const existing = await prisma.soulixerAssignment.findUnique({ where: { serviceId: parsed.data.serviceId } });
+        if (existing && existing.status !== 'REVOKED') return fail('This Soulixer service is already assigned to a customer. Remove that assignment first.', 409);
+        let details;
+        try {
+          details = await soulixerApi.getService(parsed.data.serviceId);
+        } catch (error) {
+          const message = error instanceof SoulixerError ? error.message : 'Could not verify the service with Soulixer.';
+          return fail(message, error instanceof SoulixerError ? error.status : 502);
+        }
+        const remote = details.data;
+        const name = (remote?.name ?? parsed.data.displayName ?? `Soulixer service ${parsed.data.serviceId}`).trim();
+        const saved = existing
+          ? await prisma.soulixerAssignment.update({
+              where: { serviceId: parsed.data.serviceId },
+              data: { userId: customer.id, name, uuid: remote?.uuid ?? null, panelId: null, status: 'ACTIVE', pausedAt: null, revokedAt: null, assignedById: user.id },
+            })
+          : await prisma.soulixerAssignment.create({
+              data: { serviceId: parsed.data.serviceId, userId: customer.id, name, uuid: remote?.uuid ?? null, status: 'ACTIVE', assignedById: user.id },
+            });
+        await audit({ userId: user.id, action: 'soulixer.assignment_created', entity: 'SoulixerAssignment', entityId: saved.id, metadata: { result: 'success', serviceId: saved.serviceId, customerId: customer.id }, ip });
+        return ok(saved);
+      }
+
+      if (section === 'assignments' && actionId && (verb === 'pause' || verb === 'resume' || verb === 'remove') && path.length === 4) {
+        const parsed = assignmentActionSchema.safeParse({ action: verb, reason: body?.reason ?? null });
+        if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the assignment action.', 422);
+        const assignment = await prisma.soulixerAssignment.findUnique({ where: { id: actionId } });
+        if (!assignment) return fail('Assignment not found.', 404);
+        const data = parsed.data.action === 'pause'
+          ? { status: 'PAUSED', pausedAt: new Date() }
+          : parsed.data.action === 'resume'
+            ? { status: 'ACTIVE', pausedAt: null }
+            : { status: 'REVOKED', revokedAt: new Date() };
+        const updated = await prisma.soulixerAssignment.update({ where: { id: assignment.id }, data });
+        await audit({
+          userId: user.id,
+          action: `soulixer.assignment_${parsed.data.action}`,
+          entity: 'SoulixerAssignment',
+          entityId: assignment.id,
+          metadata: { result: 'success', serviceId: assignment.serviceId, customerId: assignment.userId, reason: parsed.data.reason ?? null },
+          ip,
+        });
+        return ok({ id: updated.id, status: updated.status });
+      }
+
+      if (section === 'order-requests' && actionId && (verb === 'accept' || verb === 'deny') && path.length === 4) {
+        const parsed = decisionSchema.safeParse(body ?? {});
+        if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the decision note.', 422);
+        try {
+          const result = await decideServiceRequest({ adminId: user.id, requestId: actionId, decision: verb, note: parsed.data.note ?? null, ip });
+          if (!result.duplicate) {
+            await notify(result.request.userId, {
+              title: verb === 'accept' ? 'Service request accepted' : 'Service request denied',
+              body: verb === 'accept'
+                ? `Your request for "${result.request.serviceName}" was accepted. Our team will contact you with the next steps.`
+                : `Your request for "${result.request.serviceName}" was denied.${parsed.data.note ? ` Note: ${parsed.data.note}` : ''}`,
+              type: verb === 'accept' ? 'SUCCESS' : 'WARNING',
+              link: '/dashboard/services',
+            });
+          }
+          return ok({ id: result.request.id, status: result.request.status, duplicate: result.duplicate });
+        } catch (error) {
+          if (error instanceof WalletError) return fail(error.message, error.status);
+          throw error;
+        }
+      }
+
+      return fail('Unknown Soulixer admin action.', 404);
+    }
     /* ------------------------------ Admin team ------------------------------ */
     if (seg === 'admins' && id === 'invite') {
       const parsed = z.object({ email: z.string().trim().email().max(200), name: z.string().trim().min(2).max(100), roleKey: z.enum(['SUPER_ADMIN', 'ADMIN', 'SUPPORT', 'BILLING']) }).safeParse(body);
