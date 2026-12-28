@@ -6,13 +6,13 @@ import { Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
 
 export async function soulixerCall<T = unknown>(path: string, method = 'GET', body?: unknown): Promise<T> {
-  const response = await fetch(`/api/soulixer${path}`, {
+  const response = await fetch(`/api/game-services${path}`, {
     method,
     headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok || !data?.ok) throw new Error(data?.error || 'The Soulixer request failed.');
+  if (!response.ok || !data?.ok) throw new Error(data?.error || 'The request failed. Try again.');
   return data.data as T;
 }
 

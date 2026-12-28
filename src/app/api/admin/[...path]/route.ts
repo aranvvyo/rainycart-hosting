@@ -35,6 +35,7 @@ import { parseTicketAttachment } from '@/lib/ticket-files';
 import { adjustCustomerBalance, decideServiceRequest, setCustomerStatus } from '@/lib/soulixer-admin';
 import { assignmentActionSchema, assignServiceSchema, balanceAdjustSchema, customerStatusSchema, decisionSchema } from '@/lib/soulixer-validation';
 import { SoulixerError, soulixerApi } from '@/lib/soulixer';
+import { containsSupplierTerm } from '@/lib/soulixer-ops';
 
 export const dynamic = 'force-dynamic';
 
@@ -347,7 +348,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
           return fail(message, error instanceof SoulixerError ? error.status : 502);
         }
         const remote = details.data;
-        const name = (remote?.name ?? parsed.data.displayName ?? `Soulixer service ${parsed.data.serviceId}`).trim();
+        const rawName = (remote?.name ?? parsed.data.displayName ?? `Game service ${parsed.data.serviceId}`).trim();
+        // Customers see this name. Never store supplier branding in it.
+        const name = containsSupplierTerm(rawName) ? `Game service ${parsed.data.serviceId}` : rawName;
         const saved = existing
           ? await prisma.soulixerAssignment.update({
               where: { serviceId: parsed.data.serviceId },

@@ -4,7 +4,7 @@ import { can, getCurrentUser, isStaff, verifyCsrf, type AuthUser } from '@/lib/a
 import { audit, fail, getClientIp, ok, rateLimit, tooMany } from '@/lib/http';
 import { prisma } from '@/lib/prisma';
 import { SoulixerError, soulixerRequest } from '@/lib/soulixer';
-import { canRevealPasswords, checkServiceOperation, requiresAdminForPayload, stripProxyFields, findServiceOperation, isSoulixerAdmin, type AccessContext } from '@/lib/soulixer-ops';
+import { canRevealPasswords, checkServiceOperation, customerSafeError, requiresAdminForPayload, scrubForCustomer, stripProxyFields, findServiceOperation, isSoulixerAdmin, type AccessContext } from '@/lib/soulixer-ops';
 import { orderRequestCreateSchema, validateOperationBody, validateOperationQuery } from '@/lib/soulixer-validation';
 import { createServiceRequest } from '@/lib/soulixer-admin';
 
@@ -23,14 +23,17 @@ function accessContextFor(user: AuthUser, assignment: { userId: string; status: 
   };
 }
 
-function errorResponse(error: unknown, fallback: string) {
+/** Staff see the full upstream message. Customers get neutral text that never names the supplier. */
+function errorResponse(error: unknown, fallback: string, isStaff: boolean) {
   if (error instanceof SoulixerError) {
     const headers: Record<string, string> = {};
     if (error.status === 429 && error.retryAfter) headers['Retry-After'] = String(error.retryAfter);
-    return NextResponse.json({ ok: false, error: error.message }, { status: error.status, headers });
+    const message = isStaff ? error.message : customerSafeError(error.status);
+    if (!isStaff) console.error('[game-services] upstream error', error.upstreamStatus ?? 'none', error.status);
+    return NextResponse.json({ ok: false, error: message }, { status: error.status, headers });
   }
-  console.error('[soulixer] request failed', error instanceof Error ? error.message : 'unknown error');
-  return fail(fallback, 500);
+  console.error('[game-services] request failed', error instanceof Error ? error.message : 'unknown error');
+  return fail(isStaff ? fallback : 'This action could not be completed. Try again shortly.', 500);
 }
 
 async function writeRateLimit(userId: string) {
@@ -60,7 +63,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
   }
 
   if (path[0] === 'services' && path[1]) return handleServiceRequest(request, user, path[1], path.slice(2));
-  return fail('Unknown Soulixer resource.', 404);
+  return fail('Unknown resource.', 404);
 }
 
 export async function POST(request: NextRequest, context: RouteContext) {
@@ -80,7 +83,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
   }
 
   if (path[0] === 'services' && path[1]) return handleServiceRequest(request, user, path[1], path.slice(2));
-  return fail('Unknown Soulixer resource.', 404);
+  return fail('Unknown resource.', 404);
 }
 
 export async function PUT(request: NextRequest, context: RouteContext) {
@@ -101,7 +104,7 @@ async function handleMutation(request: NextRequest, context: RouteContext, metho
   if (!verifyCsrf(request)) return fail('Cross-site request blocked.', 403);
   const { path } = await context.params;
   if (path[0] === 'services' && path[1]) return handleServiceRequest(request, user, path[1], path.slice(2), method);
-  return fail('Unknown Soulixer resource.', 404);
+  return fail('Unknown resource.', 404);
 }
 
 function serializeAssignment(row: {
@@ -156,7 +159,7 @@ async function handleServiceRequest(request: NextRequest, user: AuthUser, servic
         metadata: { result: 'success', count: Array.isArray(result.data) ? result.data.length : 0, ownerOverride: access.ownerOverride },
         ip,
       });
-      return ok({ databases: result.data ?? [] });
+      return ok({ databases: scrubForCustomer(result.data ?? []) });
     } catch (error) {
       await audit({
         userId: user.id,
@@ -166,7 +169,7 @@ async function handleServiceRequest(request: NextRequest, user: AuthUser, servic
         metadata: { result: 'failure', status: error instanceof SoulixerError ? error.status : 500 },
         ip,
       });
-      return errorResponse(error, 'Could not reveal database passwords.');
+      return errorResponse(error, 'Could not reveal database passwords.', ctx.isStaff);
     }
   }
 
@@ -239,9 +242,10 @@ async function handleServiceRequest(request: NextRequest, user: AuthUser, servic
       });
     }
     if (operation.key === 'backups-list' || operation.key === 'activity-list') {
-      return ok({ items: Array.isArray(data) ? data : [], meta: result.meta ?? null });
+      return ok({ items: Array.isArray(data) ? scrubForCustomer(data) : [], meta: result.meta ?? null });
     }
-    return ok(data ?? null, operation.method === 'POST' && operation.key === 'power' ? 202 : 200);
+    const safe = ctx.isStaff ? data : scrubForCustomer(data);
+    return ok(safe ?? null, operation.method === 'POST' && operation.key === 'power' ? 202 : 200);
   } catch (error) {
     if (isWrite) {
       await audit({
@@ -262,6 +266,6 @@ async function handleServiceRequest(request: NextRequest, user: AuthUser, servic
         ip,
       });
     }
-    return errorResponse(error, 'The Soulixer request failed.');
+    return errorResponse(error, 'The request failed.', ctx.isStaff);
   }
 }

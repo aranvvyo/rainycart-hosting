@@ -187,3 +187,43 @@ export function stripProxyFields(payload: Record<string, unknown>): Record<strin
   const { confirmation: _confirmation, ...rest } = payload;
   return rest;
 }
+
+/* ------------------------ Supplier confidentiality ------------------------ */
+
+/** Words that identify the upstream supplier or its panel software. Customers must never see them. */
+const SUPPLIER_TERM = /soulixer|pterodactyl|reseller|rsl_/i;
+
+/** Upstream fields that name the supplier's infrastructure. Removed from every customer response. */
+const SUPPLIER_FIELDS = new Set(['node', 'panel', 'panel_id', 'domain', 'domain_status', 'reseller', 'customer_id', 'panel_customer_id']);
+
+/** Customer-safe error text. Never names the supplier; the real cause is logged server-side. */
+export function customerSafeError(status: number): string {
+  if (status === 403) return 'You do not have permission to do that with this service.';
+  if (status === 404) return 'This service could not be found.';
+  if (status === 409) return 'The service state changed. Refresh the page and try again.';
+  if (status === 422) return 'Check the values you entered and try again.';
+  if (status === 429) return 'Too many requests. Wait a moment and try again.';
+  return 'This service is temporarily unavailable. Try again shortly.';
+}
+
+/**
+ * Recursively removes supplier-identifying keys and any string that names the supplier.
+ * Used on every response to a customer. Staff responses are not scrubbed.
+ */
+export function scrubForCustomer<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((item) => scrubForCustomer(item)) as unknown as T;
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
+      if (SUPPLIER_FIELDS.has(key)) continue;
+      out[key] = scrubForCustomer(inner);
+    }
+    return out as T;
+  }
+  if (typeof value === 'string' && SUPPLIER_TERM.test(value)) return '' as unknown as T;
+  return value;
+}
+
+export function containsSupplierTerm(text: string): boolean {
+  return SUPPLIER_TERM.test(text);
+}

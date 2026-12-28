@@ -35,15 +35,15 @@ export default async function ServicesPage() {
         actions={<ButtonLink href="/pricing" size="md"><PlusCircle className="h-4 w-4" /> Order new service</ButtonLink>}
       />
 
-      <section id="soulixer" className="mb-8 space-y-4" aria-labelledby="soulixer-services-heading">
+      <section id="game-services" className="mb-8 space-y-4" aria-labelledby="gs-services-heading">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
-            <h2 id="soulixer-services-heading" className="font-display text-xl font-bold tracking-tight text-ink">Soulixer game services</h2>
+            <h2 id="gs-services-heading" className="font-display text-xl font-bold tracking-tight text-ink">Game services</h2>
             <p className="mt-1 text-sm text-muted">Servers assigned to your account. Open one for the console, files, databases, backups, schedules, network and startup settings.</p>
           </div>
         </div>
         {soulixerServices.length === 0 ? (
-          <div className="card-base px-5 py-6 text-sm text-muted">No Soulixer service is assigned to your account yet. You can request one below.</div>
+          <div className="card-base px-5 py-6 text-sm text-muted">No game service is assigned to your account yet. You can request one below.</div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
             {soulixerServices.map((service) => (
@@ -53,7 +53,7 @@ export default async function ServicesPage() {
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-brand/20 bg-brand-soft text-brand"><Terminal className="h-5 w-5" aria-hidden="true" /></span>
                     <div className="min-w-0">
                       <h3 className="truncate font-display text-base font-bold text-ink">{service.name}</h3>
-                      <p className="mt-0.5 text-[11px] text-muted">Soulixer service #{service.serviceId}{service.product ? ` · ${service.product}` : ''}{service.expiresAt ? ` · expires ${formatDate(service.expiresAt)}` : ''}</p>
+                      <p className="mt-0.5 text-[11px] text-muted">Service #{service.serviceId}{service.product ? ` · ${service.product}` : ''}{service.expiresAt ? ` · expires ${formatDate(service.expiresAt)}` : ''}</p>
                     </div>
                   </div>
                   <Badge variant={service.status === 'ACTIVE' ? 'success' : 'warning'}>{service.status === 'ACTIVE' ? 'Active' : 'Paused'}</Badge>

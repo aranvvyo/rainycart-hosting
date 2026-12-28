@@ -134,7 +134,7 @@ export function FilesTab({ serviceId }: { serviceId: number }) {
     if (!selected) return;
     void run('download', async () => {
       const result = await soulixerCall<{ url: string }>(`/services/${serviceId}/files/download`, 'POST', { root: path, files: [selected] });
-      if (!result?.url) throw new Error('Soulixer did not return a download link.');
+      if (!result?.url) throw new Error('A download link could not be created. Try again.');
       window.open(result.url, '_blank', 'noopener,noreferrer');
       return 'Signed download link opened in a new tab.';
     });
@@ -146,7 +146,7 @@ export function FilesTab({ serviceId }: { serviceId: number }) {
     setFeedback(null);
     try {
       const result = await soulixerCall<{ url: string }>(`/services/${serviceId}/files/upload?path=${encodeURIComponent(path)}`);
-      if (!result?.url) throw new Error('Soulixer did not return an upload link.');
+      if (!result?.url) throw new Error('An upload link could not be created. Try again.');
       const form = new FormData();
       for (const file of Array.from(files)) form.append('files', file);
       // The signed upload URL is short lived and scoped to this server. The reseller token is never sent here.
@@ -168,8 +168,8 @@ export function FilesTab({ serviceId }: { serviceId: number }) {
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" variant="secondary" size="sm" onClick={() => go(parentPath(path))} disabled={path === '/'} aria-label="Go to parent folder"><ArrowUp className="h-3.5 w-3.5" aria-hidden="true" /> Up</Button>
           <form className="flex min-w-[180px] flex-1 items-center gap-2" onSubmit={(event) => { event.preventDefault(); go(pathInput); }}>
-            <label htmlFor="soulixer-files-path" className="sr-only">Folder path</label>
-            <input id="soulixer-files-path" value={pathInput} onChange={(event) => setPathInput(event.target.value)} className="input-base h-9 font-mono text-xs" placeholder="/" />
+            <label htmlFor="gs-files-path" className="sr-only">Folder path</label>
+            <input id="gs-files-path" value={pathInput} onChange={(event) => setPathInput(event.target.value)} className="input-base h-9 font-mono text-xs" placeholder="/" />
             <Button type="submit" variant="secondary" size="sm">Go</Button>
           </form>
           <Button type="button" variant="secondary" size="sm" onClick={reload} aria-label="Refresh file list"><RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh</Button>
@@ -182,12 +182,12 @@ export function FilesTab({ serviceId }: { serviceId: number }) {
 
         {showMkdir && (
           <div className="mt-3 flex flex-wrap items-end gap-2 border-t border-line pt-3">
-            <div><label htmlFor="soulixer-mkdir" className="mb-1 block text-[11px] font-bold text-ink">Folder name</label><input id="soulixer-mkdir" value={mkdirName} onChange={(event) => setMkdirName(event.target.value)} className="input-base h-9 text-xs" placeholder="plugins" maxLength={255} /></div>
+            <div><label htmlFor="gs-mkdir" className="mb-1 block text-[11px] font-bold text-ink">Folder name</label><input id="gs-mkdir" value={mkdirName} onChange={(event) => setMkdirName(event.target.value)} className="input-base h-9 text-xs" placeholder="plugins" maxLength={255} /></div>
             <Button type="button" size="sm" onClick={mkdir} disabled={busy !== null || !mkdirName.trim()}>Create folder</Button>
           </div>
         )}
         <div className="mt-3 flex flex-wrap items-end gap-2 border-t border-line pt-3">
-          <div><label htmlFor="soulixer-newfile" className="mb-1 block text-[11px] font-bold text-ink">New text file in {path}</label><input id="soulixer-newfile" value={newFileName} onChange={(event) => setNewFileName(event.target.value)} className="input-base h-9 text-xs" placeholder="config.yml" /></div>
+          <div><label htmlFor="gs-newfile" className="mb-1 block text-[11px] font-bold text-ink">New text file in {path}</label><input id="gs-newfile" value={newFileName} onChange={(event) => setNewFileName(event.target.value)} className="input-base h-9 text-xs" placeholder="config.yml" /></div>
           <Button type="button" size="sm" variant="secondary" onClick={createFile} disabled={busy !== null || !newFileName.trim()}>Create file</Button>
         </div>
       </div>
@@ -249,16 +249,16 @@ export function FilesTab({ serviceId }: { serviceId: number }) {
           </div>
           <div className="mt-3 grid gap-3 border-t border-line pt-3 sm:grid-cols-3">
             <form onSubmit={(event) => { event.preventDefault(); if (!renameTo.trim()) return; simpleAction('rename', 'Rename', async (name) => { await soulixerCall(`/services/${serviceId}/files/rename`, 'POST', { root: path, from: name, to: renameTo.trim() }); setRenameTo(''); setSelected(renameTo.trim()); }); }}>
-              <label htmlFor="soulixer-rename" className="mb-1 block text-[11px] font-bold text-ink">Rename to</label>
-              <div className="flex gap-2"><input id="soulixer-rename" value={renameTo} onChange={(event) => setRenameTo(event.target.value)} className="input-base h-9 text-xs" placeholder="new-name.txt" /><Button type="submit" size="sm" variant="secondary" disabled={busy !== null || !renameTo.trim()}><Pencil className="h-3.5 w-3.5" aria-hidden="true" /></Button></div>
+              <label htmlFor="gs-rename" className="mb-1 block text-[11px] font-bold text-ink">Rename to</label>
+              <div className="flex gap-2"><input id="gs-rename" value={renameTo} onChange={(event) => setRenameTo(event.target.value)} className="input-base h-9 text-xs" placeholder="new-name.txt" /><Button type="submit" size="sm" variant="secondary" disabled={busy !== null || !renameTo.trim()}><Pencil className="h-3.5 w-3.5" aria-hidden="true" /></Button></div>
             </form>
             <form onSubmit={(event) => { event.preventDefault(); if (!moveDest.trim()) return; simpleAction('move', 'Move', async (name) => { await soulixerCall(`/services/${serviceId}/files/move`, 'POST', { root: path, files: [name], destination: moveDest.trim() }); setMoveDest(''); }); }}>
-              <label htmlFor="soulixer-move" className="mb-1 block text-[11px] font-bold text-ink">Move to folder</label>
-              <div className="flex gap-2"><input id="soulixer-move" value={moveDest} onChange={(event) => setMoveDest(event.target.value)} className="input-base h-9 text-xs" placeholder="/archive" /><Button type="submit" size="sm" variant="secondary" disabled={busy !== null || !moveDest.trim()}>Move</Button></div>
+              <label htmlFor="gs-move" className="mb-1 block text-[11px] font-bold text-ink">Move to folder</label>
+              <div className="flex gap-2"><input id="gs-move" value={moveDest} onChange={(event) => setMoveDest(event.target.value)} className="input-base h-9 text-xs" placeholder="/archive" /><Button type="submit" size="sm" variant="secondary" disabled={busy !== null || !moveDest.trim()}>Move</Button></div>
             </form>
             <form onSubmit={(event) => { event.preventDefault(); simpleAction('chmod', 'Permissions', (name) => soulixerCall(`/services/${serviceId}/files/permissions`, 'POST', { root: path, file: joinPath(path, name), mode })); }}>
-              <label htmlFor="soulixer-mode" className="mb-1 block text-[11px] font-bold text-ink">Permissions (octal)</label>
-              <div className="flex gap-2"><input id="soulixer-mode" value={mode} onChange={(event) => setMode(event.target.value)} className="input-base h-9 font-mono text-xs" placeholder="0644" /><Button type="submit" size="sm" variant="secondary" disabled={busy !== null}>Apply</Button></div>
+              <label htmlFor="gs-mode" className="mb-1 block text-[11px] font-bold text-ink">Permissions (octal)</label>
+              <div className="flex gap-2"><input id="gs-mode" value={mode} onChange={(event) => setMode(event.target.value)} className="input-base h-9 font-mono text-xs" placeholder="0644" /><Button type="submit" size="sm" variant="secondary" disabled={busy !== null}>Apply</Button></div>
             </form>
           </div>
         </div>
@@ -273,9 +273,9 @@ export function FilesTab({ serviceId }: { serviceId: number }) {
               <Button type="button" size="sm" variant="secondary" onClick={() => setEditor(null)} disabled={busy !== null}>Close</Button>
             </div>
           </div>
-          <label htmlFor="soulixer-file-editor" className="sr-only">File contents</label>
+          <label htmlFor="gs-file-editor" className="sr-only">File contents</label>
           <textarea
-            id="soulixer-file-editor"
+            id="gs-file-editor"
             value={editor.contents}
             onChange={(event) => setEditor({ ...editor, contents: event.target.value })}
             className="input-base min-h-[260px] w-full resize-y py-2 font-mono text-xs leading-relaxed"

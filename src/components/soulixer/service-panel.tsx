@@ -78,7 +78,7 @@ export function SoulixerServicePanel({
       <div className="card-base p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted">Soulixer service · #{serviceId}</p>
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted">Game service · #{serviceId}</p>
             <h1 className="mt-1 break-words font-display text-2xl font-bold tracking-tight text-ink">{serviceName}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               {ownerOverride && <Badge variant="warning"><ShieldAlert className="h-3 w-3" aria-hidden="true" /> Owner access — not assigned to you</Badge>}
@@ -323,7 +323,7 @@ function ConsoleTab({ serviceId }: { serviceId: number }) {
     soulixerCall<{ socket: string; token: string }>(`/services/${serviceId}/console/websocket`)
       .then((creds) => {
         if (!alive) return;
-        if (!creds?.socket || !creds?.token) throw new Error('Soulixer did not return live console credentials.');
+        if (!creds?.socket || !creds?.token) throw new Error('The console is unavailable right now. Try again.');
         socket = new WebSocket(creds.socket);
         socket.onopen = () => {
           // Short-lived socket credential from the spec. It is not the reseller API token.
@@ -421,7 +421,7 @@ function SettingsTab({ serviceId, serviceName, canAdmin }: { serviceId: number; 
   return (
     <div className="space-y-4">
       <Feedback message={feedback} />
-      <Card title="Rename server" description="Updates the server name in Soulixer and the display name of the purchased service.">
+      <Card title="Rename server" description="Updates the server name and the display name of this service.">
         <form
           className="grid gap-3 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end"
           onSubmit={(event) => {
@@ -485,7 +485,7 @@ function ActivityTab({ serviceId }: { serviceId: number }) {
   const totalPages = data?.meta?.total_pages ?? data?.meta?.current_page ?? 1;
 
   return (
-    <Card title="Activity" description="Recent server events reported by Soulixer." actions={<Button type="button" size="sm" variant="secondary" onClick={reload}><RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh</Button>}>
+    <Card title="Activity" description="Recent server events for this service." actions={<Button type="button" size="sm" variant="secondary" onClick={reload}><RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh</Button>}>
       {loading && !data ? <LoadingBlock /> : error ? <ErrorAlert message={error} onRetry={reload} /> : events.length === 0 ? <EmptyLine>No activity has been recorded for this service.</EmptyLine> : (
         <ul className="divide-y divide-line">
           {events.map((event, index) => (

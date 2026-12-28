@@ -49,7 +49,7 @@ export default async function ServiceDetailPage({ params }: { params: Promise<{ 
         </Link>
         <SoulixerServicePanel
           serviceId={serviceId}
-          serviceName={assignment?.name ?? `Soulixer service #${serviceId}`}
+          serviceName={assignment?.name ?? `Service #${serviceId}`}
           canAdmin={isSoulixerAdmin(ctx)}
           ownerOverride={access.ownerOverride}
         />

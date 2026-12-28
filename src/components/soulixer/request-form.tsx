@@ -16,7 +16,7 @@ export function SoulixerRequestForm() {
     setBusy(true);
     setFeedback(null);
     try {
-      const response = await fetch('/api/soulixer/requests', {
+      const response = await fetch('/api/game-services/requests', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ serviceName: serviceName.trim(), note: note.trim() || null }),
@@ -43,12 +43,12 @@ export function SoulixerRequestForm() {
         }}
       >
         <div>
-          <label htmlFor="soulixer-request-name" className="mb-1 block text-[11px] font-bold text-ink">Service you need</label>
-          <input id="soulixer-request-name" className="input-base h-10 text-sm" value={serviceName} onChange={(event) => setServiceName(event.target.value)} placeholder="Minecraft Java server, 4 GB" maxLength={120} required />
+          <label htmlFor="gs-request-name" className="mb-1 block text-[11px] font-bold text-ink">Service you need</label>
+          <input id="gs-request-name" className="input-base h-10 text-sm" value={serviceName} onChange={(event) => setServiceName(event.target.value)} placeholder="Minecraft Java server, 4 GB" maxLength={120} required />
         </div>
         <div>
-          <label htmlFor="soulixer-request-note" className="mb-1 block text-[11px] font-bold text-ink">Details (optional)</label>
-          <input id="soulixer-request-note" className="input-base h-10 text-sm" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Region, software, players" maxLength={500} />
+          <label htmlFor="gs-request-note" className="mb-1 block text-[11px] font-bold text-ink">Details (optional)</label>
+          <input id="gs-request-note" className="input-base h-10 text-sm" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Region, software, players" maxLength={500} />
         </div>
         <Button type="submit" size="md" disabled={busy || serviceName.trim().length < 2}>
           <Send className="h-4 w-4" aria-hidden="true" /> {busy ? 'Sending…' : 'Request a service'}

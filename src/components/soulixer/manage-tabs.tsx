@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Database, Download, Lock, Play, Plus, RefreshCw, RotateCcw, Save, ShieldAlert, Trash2 } from 'lucide-react';
 import { Badge, Button } from '@/components/ui';
 import { Card, ConfirmDialog, EmptyLine, ErrorAlert, Feedback, Labeled, LoadingBlock, formatBytes, soulixerCall, useLoad } from '@/components/soulixer/ui';
-import { NATIVE_SUBUSER_PERMISSIONS } from '@/lib/soulixer-validation';
+import { NATIVE_SUBUSER_PERMISSIONS } from '@/lib/gs-validation';
 
 function useRunner() {
   const [busy, setBusy] = useState<string | null>(null);
@@ -412,7 +412,7 @@ export function BackupsTab({ serviceId, canAdmin }: { serviceId: number; canAdmi
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" size="sm" variant="secondary" onClick={() => void run(`lock:${backup.uuid}`, async () => { await soulixerCall(`/services/${serviceId}/backups/lock`, 'POST', { uuid: backup.uuid }); reload(); return 'Backup lock toggled.'; })} disabled={busy !== null}><Lock className="h-3.5 w-3.5" aria-hidden="true" /> Lock</Button>
-                  <Button type="button" size="sm" variant="secondary" onClick={() => void run(`download:${backup.uuid}`, async () => { const result = await soulixerCall<{ url: string }>(`/services/${serviceId}/backups/download`, 'POST', { uuid: backup.uuid }); if (!result?.url) throw new Error('Soulixer did not return a download link.'); window.open(result.url, '_blank', 'noopener,noreferrer'); return 'Signed download link opened in a new tab.'; })} disabled={busy !== null}><Download className="h-3.5 w-3.5" aria-hidden="true" /> Download</Button>
+                  <Button type="button" size="sm" variant="secondary" onClick={() => void run(`download:${backup.uuid}`, async () => { const result = await soulixerCall<{ url: string }>(`/services/${serviceId}/backups/download`, 'POST', { uuid: backup.uuid }); if (!result?.url) throw new Error('A download link could not be created. Try again.'); window.open(result.url, '_blank', 'noopener,noreferrer'); return 'Signed download link opened in a new tab.'; })} disabled={busy !== null}><Download className="h-3.5 w-3.5" aria-hidden="true" /> Download</Button>
                   {canAdmin && <Button type="button" size="sm" variant="secondary" onClick={() => setConfirm({ kind: 'restore', backup })} disabled={busy !== null}><RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Restore</Button>}
                   <Button type="button" size="sm" variant="danger" onClick={() => setConfirm({ kind: 'delete', backup })} disabled={busy !== null}><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete</Button>
                 </div>
