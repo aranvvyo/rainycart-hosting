@@ -148,9 +148,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           }
         }
         if (!verificationRequired) {
+          // Direct sign-in: the session is created now, emailVerifiedAt stays null, so orders, wallet
+          // actions and applications remain blocked until the email is actually verified.
+          await createSession(user.id, { ip, userAgent: request.headers.get('user-agent') });
           await audit({ userId: user.id, action: 'auth.register_unverified', entity: 'User', entityId: user.id, ip });
-          // No session is created here and no sign-up code is sent. The customer signs in with their password.
-          return ok({ email: user.email, registered: true, redirect: '/login' });
+          return ok({ email: user.email, registered: true, redirect: '/dashboard' });
         }
         const otp = await createOtpChallenge({ email: user.email, userId: user.id, purpose: 'REGISTER', ip });
         await audit({ userId: user.id, action: 'auth.register_pending', entity: 'User', entityId: user.id, ip });

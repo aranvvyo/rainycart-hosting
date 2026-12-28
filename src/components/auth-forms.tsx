@@ -299,52 +299,6 @@ export function LoginForm({ next, mode = 'customer', registered = false }: { nex
 
 /* -------------------------------- REGISTER -------------------------------- */
 
-function strengthScore(password: string) {
-  if (!password) return 0;
-  let score = 0;
-  if (password.length >= 8) score += 1;
-  if (password.length >= 12) score += 1;
-  if (/[a-z]/.test(password) && /[A-Z]/.test(password)) score += 1;
-  if (/\d/.test(password) && /[^A-Za-z0-9]/.test(password)) score += 1;
-  return score;
-}
-
-function PasswordStrength({ password }: { password: string }) {
-  const score = strengthScore(password);
-  const labels = ['', 'Weak', 'Fair', 'Good', 'Strong'];
-  const tones = ['bg-elevated', 'bg-rose-500', 'bg-amber-500', 'bg-brand', 'bg-brand-strong'];
-  const longEnough = password.length >= 8;
-  return (
-    <div className="mt-2.5 space-y-2">
-      <div className="grid grid-cols-4 gap-1.5" aria-hidden="true">
-        {[1, 2, 3, 4].map((step) => (
-          <span key={step} className={cn('h-1 rounded-full transition-colors duration-300', score >= step ? tones[score] : 'bg-elevated')} />
-        ))}
-      </div>
-      <div className="flex items-center justify-between text-[11px] text-muted">
-        <span>Password strength</span>
-        <span className={cn('font-semibold', score >= 3 ? 'text-brand' : score === 2 ? 'text-amber-600 dark:text-amber-300' : score === 1 ? 'text-rose-600 dark:text-rose-300' : 'text-muted')}>
-          {password ? labels[score] || 'Weak' : '—'}
-        </span>
-      </div>
-      <ul className="space-y-1 text-[11px] text-muted">
-        <li className="flex items-center gap-1.5">
-          {longEnough ? <CheckCircle2 className="h-3.5 w-3.5 text-brand" /> : <span className="h-1.5 w-1.5 rounded-full bg-muted/40" />}
-          At least 8 characters
-        </li>
-        <li className="flex items-center gap-1.5">
-          {password.length >= 12 ? <CheckCircle2 className="h-3.5 w-3.5 text-brand" /> : <span className="h-1.5 w-1.5 rounded-full bg-muted/40" />}
-          12+ characters is stronger
-        </li>
-        <li className="flex items-center gap-1.5">
-          {/[A-Za-z]/.test(password) && /[\d\W]/.test(password) ? <CheckCircle2 className="h-3.5 w-3.5 text-brand" /> : <span className="h-1.5 w-1.5 rounded-full bg-muted/40" />}
-          Mix letters with numbers or symbols
-        </li>
-      </ul>
-    </div>
-  );
-}
-
 export function RegisterForm({ referralCode, next }: { referralCode?: string | null; next?: string | null }) {
   const { currency } = useCurrency();
   const [name, setName] = useState('');
@@ -392,10 +346,8 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
           return;
         }
         if (body.data.registered) {
-          // Verification is switched off on the server: no code step. Show sign-in with a success note.
-          const query = new URLSearchParams({ registered: '1' });
-          if (target) query.set('next', target);
-          window.location.assign(`/login?${query.toString()}`);
+          // Verification is switched off on the server: the session is already created, go straight in.
+          window.location.assign(body.data.redirect || '/dashboard');
           return;
         }
         if (body.data.otpRequired && body.data.sent === false && !body.data.devOtp) {
@@ -518,7 +470,7 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
         <div>
           <label className="auth-label" htmlFor="reg-password">Password</label>
           <PasswordInput id="reg-password" value={password} onChange={setPassword} autoComplete="new-password" disabled={busy} />
-          <PasswordStrength password={password} />
+          
         </div>
         <div>
           <label className="auth-label" htmlFor="reg-confirm">Confirm password</label>
@@ -679,7 +631,7 @@ export function ResetForm({ token }: { token?: string | null }) {
         <div>
           <label className="auth-label" htmlFor="reset-password">New password</label>
           <PasswordInput id="reset-password" value={password} onChange={setPassword} autoComplete="new-password" disabled={busy} />
-          <PasswordStrength password={password} />
+          
         </div>
         <div>
           <label className="auth-label" htmlFor="reset-confirm">Confirm new password</label>
