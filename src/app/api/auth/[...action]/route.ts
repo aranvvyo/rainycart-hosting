@@ -94,7 +94,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         if (existing && !verificationRequired) {
           // Same response shape as a new sign-up so the form cannot be used to probe for accounts.
           // No code is issued and no account fields are changed here.
-          return ok({ email: parsed.data.email, registered: true, redirect: '/login' });
+          return ok({ email: parsed.data.email, registered: true, redirect: '/dashboard' });
         }
         if (existing) {
           // Do not reveal whether an account exists. Only an unverified pending account with the
