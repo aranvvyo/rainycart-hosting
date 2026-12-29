@@ -223,7 +223,7 @@ export function calculateQuote(input: PricingInput): Quote {
   const lines: QuoteLine[] = [
     {
       label: `${product.name} — ${config.name}`,
-      detail: `${BILLING_CYCLES[billingCycle].label}${cycleDiscountPercent > 0 ? ` · ${cycleDiscountPercent}% cycle discount` : ''}${wholesale > 0 ? ` · ${wholesale}% reseller discount` : ''}${input.tier ? ` · ${input.tier.name} pricing` : ''}`,
+      detail: `${BILLING_CYCLES[billingCycle].label}${cycleDiscountPercent > 0 ? ` · ${cycleDiscountPercent}% cycle discount` : ''}${wholesale > 0 ? ` · ${wholesale}% partner discount` : ''}${input.tier ? ` · ${input.tier.name} pricing` : ''}`,
       baseUsd: roundMoney(serviceBase),
       amount: roundMoney(serviceBase * rate),
     },

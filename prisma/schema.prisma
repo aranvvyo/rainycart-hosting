@@ -13,6 +13,7 @@ datasource db {
 enum UserStatus {
   ACTIVE
   SUSPENDED
+  BANNED
   PENDING
 }
 
@@ -656,6 +657,8 @@ model Order {
   customerEmail         String?
   customerName          String?
   notes                 String?
+  /// Customer-safe progress description written by an administrator (read-only for customers).
+  customerDescription   String?
   ipAddress             String?
   idempotencyKey        String?     @unique
   resellerRetailUsd     Decimal?    @db.Decimal(14, 2)
@@ -1082,10 +1085,15 @@ model Notification {
   title     String
   body      String
   type      NotificationType @default(INFO)
+  /// Event category, for example ORDER_CREATED, PAYMENT_RECEIVED, WALLET_CREDITED.
+  kind      String?
+  /// Optional event key. Unique per user so repeated events never create duplicates.
+  dedupeKey String?
   link      String?
   readAt    DateTime?
   createdAt DateTime         @default(now())
 
+  @@unique([userId, dedupeKey])
   @@index([userId, readAt])
   @@index([userId, createdAt])
 }
@@ -1201,6 +1209,66 @@ model SoulixerOrderRequest {
 
   @@index([userId, createdAt])
   @@index([status, createdAt])
+}
+
+/// Admin-marked favourite customers. Private to the administrator who starred them.
+model AdminFavorite {
+  id         String   @id @default(cuid())
+  adminId    String
+  customerId String
+  createdAt  DateTime @default(now())
+
+  @@unique([adminId, customerId])
+  @@index([adminId, createdAt])
+  @@index([customerId])
+}
+
+/// One supplier cost price change applied by the 24-hour price sync.
+model PriceHistory {
+  id           String   @id @default(cuid())
+  productId    String
+  oldPriceUsd  Decimal? @db.Decimal(12, 2)
+  newPriceUsd  Decimal  @db.Decimal(12, 2)
+  changePercent Decimal? @db.Decimal(8, 3)
+  source       String
+  reason       String?
+  changedById  String?
+  createdAt    DateTime @default(now())
+
+  @@index([productId, createdAt])
+  @@index([createdAt])
+}
+
+/// A supplier price change larger than the automatic guardrail, waiting for admin approval.
+model PriceSyncQueue {
+  id             String   @id @default(cuid())
+  productId      String
+  oldPriceUsd    Decimal? @db.Decimal(12, 2)
+  proposedPriceUsd Decimal @db.Decimal(12, 2)
+  changePercent  Decimal? @db.Decimal(8, 3)
+  source         String
+  status         String   @default("PENDING")
+  reviewedById   String?
+  reviewedAt     DateTime?
+  createdAt      DateTime @default(now())
+
+  @@index([status, createdAt])
+  @@index([productId])
+}
+
+/// Health record for each scheduled price sync run.
+model PriceSyncRun {
+  id           String   @id @default(cuid())
+  status       String
+  result       String
+  changed      Int      @default(0)
+  queued       Int      @default(0)
+  errors       Int      @default(0)
+  message      String?
+  startedAt    DateTime @default(now())
+  finishedAt   DateTime?
+
+  @@index([startedAt])
 }
 
 model BackgroundJob {

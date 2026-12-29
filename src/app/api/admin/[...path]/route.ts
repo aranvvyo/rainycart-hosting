@@ -36,6 +36,8 @@ import { adjustCustomerBalance, decideServiceRequest, setCustomerStatus } from '
 import { assignmentActionSchema, assignServiceSchema, balanceAdjustSchema, customerStatusSchema, decisionSchema } from '@/lib/soulixer-validation';
 import { SoulixerError, soulixerApi } from '@/lib/soulixer';
 import { containsSupplierTerm } from '@/lib/soulixer-ops';
+import { getPaymentMaintenance, setGatewayMaintenance, type MaintenanceGateway } from '@/lib/payments/maintenance';
+import { approveQueuedPrice, getPriceHealth, rejectQueuedPrice, runPriceSync, setPriceSyncSource, sanitizePriceSyncSource } from '@/lib/price-sync';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,6 +57,8 @@ const PERMISSION_FOR: Record<string, PermissionKey> = {
   pricing: 'settings.manage',
   homepage: 'settings.manage',
   soulixer: 'customers.manage',
+  'payment-maintenance': 'payments.manage',
+  'price-sync': 'settings.manage',
 };
 
 function guard(user: AuthUser, segment: string) {
@@ -127,6 +131,18 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ pa
       const [fam, now] = await Promise.all([getFamGatewayConfig(), getNowPaymentsConfig()]);
       return ok({ famgateway: { enabled: fam.enabled, configured: fam.configured }, nowpayments: { enabled: now.enabled, configured: now.configured, ipnConfigured: Boolean(now.ipnSecret) } });
     }
+    case 'payment-maintenance': {
+      const [maintenance, fam, now] = await Promise.all([getPaymentMaintenance(), getFamGatewayConfig(), getNowPaymentsConfig()]);
+      return ok({
+        maintenance,
+        providers: {
+          famgateway: { enabled: fam.enabled, configured: fam.configured },
+          nowpayments: { enabled: now.enabled, configured: now.configured, ipnConfigured: Boolean(now.ipnSecret) },
+        },
+      });
+    }
+    case 'price-sync':
+      return ok(await getPriceHealth());
     case 'currency': {
       const [rates, settings] = await Promise.all([prisma.currencyRate.findMany(), getCurrencySettings()]);
       return ok({ rates, settings, effective: await getEffectiveRates() });
@@ -142,7 +158,12 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ pa
       const q = (url.searchParams.get('q') ?? '').trim();
       const page = Math.max(1, Number(url.searchParams.get('page') ?? 1) || 1);
       const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') ?? 50) || 50));
-      const where = q ? { OR: [{ email: { contains: q, mode: 'insensitive' as const } }, { name: { contains: q, mode: 'insensitive' as const } }] } : {};
+      const favoriteOnly = url.searchParams.get('favorites') === '1';
+      const favoriteRows = favoriteOnly ? await prisma.adminFavorite.findMany({ where: { adminId: user.id }, select: { customerId: true } }) : [];
+      const where = {
+        ...(q ? { OR: [{ email: { contains: q, mode: 'insensitive' as const } }, { name: { contains: q, mode: 'insensitive' as const } }] } : {}),
+        ...(favoriteOnly ? { id: { in: favoriteRows.map((row) => row.customerId) } } : {}),
+      };
       const [users, total] = await Promise.all([
         prisma.user.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (page - 1) * limit, take: limit, select: { id: true, name: true, email: true, phone: true, country: true, currency: true, status: true, emailVerifiedAt: true, twoFactorEnabled: true, lastLoginAt: true, createdAt: true, role: { select: { key: true, name: true } }, wallet: { select: { balanceMinor: true, balanceUsd: true } }, _count: { select: { orders: true, services: true } } } }),
         prisma.user.count({ where }),
@@ -280,6 +301,84 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
   const [seg, id, action] = path;
 
   try {
+    /* ----------------------- Payment maintenance (server) -------------------- */
+    if (seg === 'payment-maintenance' && id && (id === 'famgateway' || id === 'nowpayments')) {
+      const parsed = z.object({ disabled: z.boolean(), reason: z.string().trim().min(3).max(300), confirm: z.literal(true) }).safeParse(body);
+      if (!parsed.success) return fail('Enter a reason between 3 and 300 characters and confirm the change.', 422);
+      const gateway = id as MaintenanceGateway;
+      const result = await setGatewayMaintenance({
+        gateway,
+        disabled: parsed.data.disabled,
+        reason: parsed.data.reason,
+        actor: { id: user.id, name: user.name, email: user.email },
+      });
+      await audit({ userId: user.id, action: 'payments.maintenance_changed', entity: 'Settings', entityId: gateway, metadata: { gateway, oldValue: result.before, newValue: result.after, reason: parsed.data.reason }, ip });
+      return ok(result);
+    }
+
+    /* ------------------------------ Price sync ------------------------------ */
+    if (seg === 'price-sync' && id === 'run') {
+      const result = await runPriceSync();
+      await audit({ userId: user.id, action: 'price_sync.run', entity: 'Product', metadata: { status: result.status, changed: result.changed, queued: result.queued, errors: result.errors }, ip });
+      return ok(result);
+    }
+    if (seg === 'price-sync' && id && action === 'approve') {
+      const result = await approveQueuedPrice(id, user.id);
+      await audit({ userId: user.id, action: 'price_sync.queue_approved', entity: 'Product', entityId: result.productId, metadata: { queueId: id, priceUsd: result.priceUsd }, ip });
+      return ok(result);
+    }
+    if (seg === 'price-sync' && id && action === 'reject') {
+      await rejectQueuedPrice(id, user.id);
+      await audit({ userId: user.id, action: 'price_sync.queue_rejected', entity: 'Product', metadata: { queueId: id }, ip });
+      return ok({ rejected: true });
+    }
+    if (seg === 'price-sync' && id === 'source') {
+      const parsed = z.object({ url: z.string().trim().max(500).nullable(), apiKey: z.string().trim().max(500).optional().nullable(), confirm: z.literal(true) }).safeParse(body);
+      if (!parsed.success) return fail('Check the price source fields and confirm the change.', 422);
+      const nextSource = parsed.data.url ? sanitizePriceSyncSource({ url: parsed.data.url, apiKey: parsed.data.apiKey ?? null }) : null;
+      if (parsed.data.url && !nextSource) return fail('Enter a valid HTTPS price source URL.', 422);
+      await setPriceSyncSource(nextSource);
+      await audit({ userId: user.id, action: 'price_sync.source_updated', entity: 'Settings', metadata: { configured: Boolean(nextSource) }, ip });
+      return ok({ source: nextSource ? { url: nextSource.url, apiKeyConfigured: Boolean(nextSource.apiKey) } : null });
+    }
+
+    /* ---------------------------- Customer controls -------------------------- */
+    if (seg === 'customers' && id && (action === 'ban' || action === 'unban')) {
+      const parsed = z.object({ reason: z.string().trim().min(3).max(300), confirm: z.literal(true) }).safeParse(body);
+      if (!parsed.success) return fail('Enter a reason between 3 and 300 characters and confirm the change.', 422);
+      if (id === user.id) return fail('You cannot change the status of your own account.', 409);
+      const target = await prisma.user.findUnique({ where: { id }, include: { role: true } });
+      if (!target) return fail('Customer not found.', 404);
+      if (target.role.key === 'SUPER_ADMIN') return fail('Super Admin accounts cannot be banned or suspended.', 409);
+      if (target.role.isStaff && user.role.key !== 'SUPER_ADMIN') return fail('Only a Super Admin can change a staff account status.', 403);
+      if (action === 'ban') {
+        if (target.status === 'BANNED') return fail('This account is already banned.', 409);
+        await prisma.$transaction([
+          prisma.user.update({ where: { id }, data: { status: 'BANNED' } }),
+          prisma.session.deleteMany({ where: { userId: id } }),
+        ]);
+        await audit({ userId: user.id, action: 'customer.banned', entity: 'User', entityId: id, metadata: { reason: parsed.data.reason, oldStatus: target.status, newStatus: 'BANNED', sessionsRevoked: true }, ip });
+        return ok({ status: 'BANNED' });
+      }
+      if (target.status !== 'BANNED') return fail('Only a banned account can be unbanned. Use reactivate for suspended accounts.', 409);
+      await prisma.user.update({ where: { id }, data: { status: 'ACTIVE' } });
+      await audit({ userId: user.id, action: 'customer.unbanned', entity: 'User', entityId: id, metadata: { reason: parsed.data.reason, oldStatus: 'BANNED', newStatus: 'ACTIVE' }, ip });
+      return ok({ status: 'ACTIVE' });
+    }
+    if (seg === 'customers' && id && action === 'favorite') {
+      const existing = await prisma.adminFavorite.findUnique({ where: { adminId_customerId: { adminId: user.id, customerId: id } } });
+      const customer = await prisma.user.findUnique({ where: { id }, select: { id: true } });
+      if (!customer) return fail('Customer not found.', 404);
+      if (existing) {
+        await prisma.adminFavorite.delete({ where: { id: existing.id } });
+        await audit({ userId: user.id, action: 'customer.favorite_removed', entity: 'User', entityId: id, ip });
+        return ok({ favorite: false });
+      }
+      await prisma.adminFavorite.create({ data: { adminId: user.id, customerId: id } });
+      await audit({ userId: user.id, action: 'customer.favorite_added', entity: 'User', entityId: id, ip });
+      return ok({ favorite: true });
+    }
+
     /* --------------------------- Soulixer services -------------------------- */
     if (seg === 'soulixer') {
       const section = path[1];
@@ -531,6 +630,24 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
       const result = await provisionOrder(id);
       await audit({ userId: user.id, action: 'order.provision_retry', entity: 'Order', entityId: id, metadata: { ok: result.ok ?? false, skipped: result.skipped ?? false, manualPending: result.manualPending ?? false }, ip });
       return ok({ result, message: result.skipped ? 'Provisioning was skipped: the order is not in a retryable state or another worker holds its lock.' : result.manualPending ? 'Manual setup is still required. Activate each pending service below once the server is delivered.' : 'Provisioning completed. Services on this order are now active.' });
+    }
+    if (seg === 'orders' && id && action === 'description') {
+      const parsed = z.object({ description: z.string().trim().max(500), confirm: z.literal(true) }).safeParse(body);
+      if (!parsed.success) return fail('The description must be 500 characters or fewer, and the change must be confirmed.', 422);
+      if (containsSupplierTerm(parsed.data.description)) return fail('This description contains a restricted term. Write a customer-safe description.', 422);
+      const order = await prisma.order.findUnique({ where: { id }, select: { id: true, customerDescription: true, userId: true, orderNumber: true } });
+      if (!order) return fail('Order not found.', 404);
+      await prisma.order.update({ where: { id }, data: { customerDescription: parsed.data.description || null } });
+      await audit({ userId: user.id, action: 'order.description_updated', entity: 'Order', entityId: id, metadata: { oldDescription: order.customerDescription, newDescription: parsed.data.description || null }, ip });
+      await notify(order.userId, {
+        title: `Order ${order.orderNumber} updated`,
+        body: parsed.data.description || 'The progress note on your order was updated. Open your orders to view the latest status.',
+        type: 'INFO',
+        kind: 'ORDER_STATUS_CHANGED',
+        dedupeKey: `order-description:${id}:${Date.now()}`,
+        link: '/dashboard/orders',
+      }).catch(() => null);
+      return ok({ customerDescription: parsed.data.description || null });
     }
     if (seg === 'orders' && id && action === 'cancel') {
       const order = await prisma.order.findUnique({ where: { id } });
@@ -797,10 +914,13 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
     if (seg === 'notifications' && id === 'broadcast') {
       const parsed = z.object({ title: z.string().trim().min(2).max(120), body: z.string().trim().min(2).max(1000), link: z.string().trim().max(300).optional().nullable(), audience: z.enum(['all', 'customers']).optional() }).safeParse(body);
       if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check the notification content.', 422);
+      if (containsSupplierTerm(parsed.data.title) || containsSupplierTerm(parsed.data.body)) return fail('The announcement contains a restricted term. Write customer-safe text.', 422);
+      const link = parsed.data.link?.trim() || null;
+      if (link && !(link.startsWith('/') && !link.startsWith('//')) && !link.startsWith('https://')) return fail('The link must be an internal path or an https URL.', 422);
       const users = await prisma.user.findMany({ where: { status: 'ACTIVE', ...(parsed.data.audience === 'customers' ? { role: { key: 'CUSTOMER' } } : {}) }, select: { id: true } });
       if (users.length === 0) return fail('No active users in this audience.', 409);
-      const result = await prisma.notification.createMany({ data: users.map((target) => ({ userId: target.id, title: parsed.data.title, body: parsed.data.body, type: 'INFO' as const, link: parsed.data.link || null })) });
-      await audit({ userId: user.id, action: 'notifications.broadcast', metadata: { count: result.count, audience: parsed.data.audience ?? 'all' }, ip });
+      const result = await prisma.notification.createMany({ data: users.map((target) => ({ userId: target.id, title: parsed.data.title, body: parsed.data.body, type: 'INFO' as const, kind: 'ANNOUNCEMENT', link })) });
+      await audit({ userId: user.id, action: 'notifications.broadcast', entity: 'Notification', metadata: { title: parsed.data.title, count: result.count, audience: parsed.data.audience ?? 'all' }, ip });
       return ok({ sent: result.count });
     }
     return fail('Unknown admin action.', 404);
@@ -913,6 +1033,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ p
     }
     if (seg === 'customers' && id) {
       const parsed = z.object({ status: z.enum(['ACTIVE', 'SUSPENDED']) }).safeParse(body);
+      // Reuse the server-side authorization and validation rules; banning uses the dedicated audited actions.
       if (!parsed.success) return fail('Choose a valid account status.', 422);
       if (id === user.id) return fail('You cannot change the status of your own account.', 409);
       const target = await prisma.user.findUnique({ where: { id }, include: { role: true } });
@@ -922,7 +1043,8 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ p
         prisma.user.update({ where: { id }, data: { status: parsed.data.status } }),
         ...(parsed.data.status === 'SUSPENDED' ? [prisma.session.deleteMany({ where: { userId: id } })] : []),
       ]);
-      await audit({ userId: user.id, action: `customer.${parsed.data.status.toLowerCase()}`, entity: 'User', entityId: id, ip });
+      await audit({ userId: user.id, action: `customer.${parsed.data.status.toLowerCase()}`, entity: 'User', entityId: id, metadata: { oldStatus: target.status, newStatus: parsed.data.status }, ip });
+      await notify(id, { title: parsed.data.status === 'ACTIVE' ? 'Account reactivated' : 'Account suspended', body: parsed.data.status === 'ACTIVE' ? 'Your account is active again. You can sign in and use all services.' : 'Your account was suspended. Contact support for help.', type: parsed.data.status === 'ACTIVE' ? 'SUCCESS' : 'WARNING', kind: 'ACCOUNT_ANNOUNCEMENT', link: '/dashboard' }).catch(() => null);
       return ok({ status: parsed.data.status });
     }
     if (seg === 'coupons' && id) {

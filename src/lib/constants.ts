@@ -64,7 +64,7 @@ export const CATEGORIES: Record<
   GAME_SERVER: {
     label: 'Game Servers',
     short: 'Game',
-    description: 'Low-latency game servers on Pterodactyl. Deploy modpacks, communities and friend groups in minutes.',
+    description: 'Low-latency game servers with a modern game panel. Deploy modpacks, communities and friend groups in minutes.',
     accent: 'from-fuchsia-400/20 to-transparent',
   },
   MINECRAFT: {

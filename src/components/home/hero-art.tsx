@@ -86,7 +86,7 @@ export function HeroArt() {
           <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-soft text-brand"><Zap className="h-4 w-4" /></span>
           <div>
             <p className="text-[10px] font-bold uppercase tracking-wider text-muted">Provisioning</p>
-            <p className="text-xs font-bold text-ink">Automated via Pterodactyl</p>
+            <p className="text-xs font-bold text-ink">Automated game panel setup</p>
           </div>
         </div>
       </div>

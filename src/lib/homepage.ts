@@ -1,3 +1,5 @@
+import { customerSafeCopy } from '@/lib/soulixer-ops';
+
 /** Database-backed homepage content (pure helpers). All values are editable from Admin → Homepage & SEO. */
 
 export interface HomepageContent {
@@ -20,24 +22,24 @@ export interface HomepageContent {
 export const DEFAULT_HOMEPAGE: HomepageContent = {
   announcement: '',
   announcementHref: '',
-  heroEyebrow: 'Pterodactyl game hosting, built into Swappy',
-  heroTitle: 'Power Your World.',
-  heroHighlight: 'Host Without Limits.',
+  heroEyebrow: 'VPS, RDP & game server hosting',
+  heroTitle: 'Hosting that works',
+  heroHighlight: 'the way it should.',
   heroDescription:
-    'Reliable VPS, Windows RDP and game server hosting with automated provisioning, real-time server metrics and payments that work where you live. Deploy in minutes, manage everything from one clean dashboard.',
-  primaryCtaLabel: 'Get started',
+    'VPS, Windows RDP and game server hosting with clear pricing, local payment methods and one dashboard for every order, invoice and service. Choose a plan, pay securely and track your order from purchase to activation.',
+  primaryCtaLabel: 'Explore Plans',
   primaryCtaHref: '/pricing',
-  secondaryCtaLabel: 'Explore Plans',
+  secondaryCtaLabel: 'View Services',
   secondaryCtaHref: '/products',
-  seoTitle: 'Swappy Hosting — Power Your World. Host Without Limits.',
+  seoTitle: 'Swappy Hosting — VPS, RDP & Game Server Hosting',
   seoDescription:
-    'Premium VPS, Windows RDP and Pterodactyl game server hosting. Automated provisioning, UPI and crypto payments, and five local currencies.',
+    'VPS, Windows RDP and game server hosting with clear pricing, UPI and crypto payments, and five local currencies.',
   contactEmail: 'support@rainycart.host',
   footerBlurb: 'Premium VPS, RDP and game server hosting built for speed, security and honest pricing.',
 };
 
 function str(value: unknown, fallback: string, max: number): string {
-  return typeof value === 'string' ? value.trim().slice(0, max) : fallback;
+  return typeof value === 'string' ? customerSafeCopy(value).slice(0, max) : fallback;
 }
 
 /** Only internal paths or https links are accepted for links edited by an admin. */

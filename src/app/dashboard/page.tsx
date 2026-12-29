@@ -23,7 +23,7 @@ import {
 import { CategoryIcon } from '@/components/category-icon';
 import { SpendChart, type SpendPoint } from '@/components/dashboard/spend-chart';
 import { ResendVerificationButton } from '@/components/resend-verification';
-import { ButtonLink, EmptyState, StatusBadge } from '@/components/ui';
+import { Badge, ButtonLink, EmptyState, StatusBadge } from '@/components/ui';
 import { getViewer } from '@/lib/auth';
 import { CURRENCIES, ORDER_STATUS_LABELS, SERVICE_STATUS_LABELS, type CurrencyCode } from '@/lib/constants';
 import { getEffectiveRates } from '@/lib/currency';
@@ -42,7 +42,7 @@ export default async function DashboardOverviewPage() {
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const sixMonthsAgo = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1));
 
-  const [services, invoices, wallet, totalSpend, monthlySpend, payments, orders, pendingOrders, chartPayments, tickets, notifications, ratesResult] = await Promise.all([
+  const [services, invoices, wallet, totalSpend, monthlySpend, payments, orders, pendingOrders, chartPayments, tickets, notifications, ratesResult, totalOrders, activeServiceCount, pendingServiceCount, suspendedServiceCount] = await Promise.all([
     prisma.hostingService.findMany({ where: { userId: viewer.id, archivedAt: null }, orderBy: { createdAt: 'desc' }, take: 6 }),
     prisma.invoice.findMany({ where: { userId: viewer.id, status: { in: ['OPEN', 'OVERDUE'] } } }),
     prisma.wallet.findUnique({ where: { userId: viewer.id } }),
@@ -55,6 +55,10 @@ export default async function DashboardOverviewPage() {
     prisma.supportTicket.findMany({ where: { userId: viewer.id }, orderBy: { updatedAt: 'desc' }, take: 3 }),
     prisma.notification.findMany({ where: { userId: viewer.id }, orderBy: { createdAt: 'desc' }, take: 4 }),
     getEffectiveRates(),
+    prisma.order.count({ where: { userId: viewer.id } }),
+    prisma.hostingService.count({ where: { userId: viewer.id, archivedAt: null, status: 'ACTIVE' } }),
+    prisma.hostingService.count({ where: { userId: viewer.id, archivedAt: null, status: { in: ['PENDING', 'PROVISIONING', 'REINSTALLING'] } } }),
+    prisma.hostingService.count({ where: { userId: viewer.id, archivedAt: null, status: { in: ['SUSPENDED', 'EXPIRED'] } } }),
   ]);
 
   const currency = viewer.currency as CurrencyCode;
@@ -62,9 +66,10 @@ export default async function DashboardOverviewPage() {
   const meta = CURRENCIES[currency];
   const money = (usd: number, decimals = 2) => formatMoney(roundMoney(usd * rate), currency, { decimals });
 
-  const active = services.filter((service) => service.status === 'ACTIVE').length;
-  const pending = services.filter((service) => ['PENDING', 'PROVISIONING', 'REINSTALLING'].includes(service.status)).length;
-  const suspended = services.filter((service) => service.status === 'SUSPENDED' || service.status === 'EXPIRED').length;
+  const active = activeServiceCount;
+  const pending = pendingServiceCount;
+  const suspended = suspendedServiceCount;
+  const accountStatusLabel = viewer.status === 'ACTIVE' ? 'Active' : viewer.status === 'BANNED' ? 'Banned' : viewer.status === 'SUSPENDED' ? 'Suspended' : 'Pending verification';
   const outstandingUsd = invoices.reduce((sum, invoice) => sum + Number(invoice.baseTotalUsd), 0);
   const walletUsd = Number(wallet?.balanceUsd ?? 0);
   const totalSpendUsd = Number(totalSpend._sum.baseCurrencyAmount ?? 0);
@@ -115,6 +120,16 @@ export default async function DashboardOverviewPage() {
       href: '/dashboard/orders?status=PENDING_PAYMENT',
     },
     {
+      label: 'Total orders',
+      value: String(totalOrders),
+      badge: totalOrders > 0 ? 'History' : 'None yet',
+      badgeTone: 'muted',
+      hint: `${pendingOrders} awaiting payment · ${orders.length} most recent shown`,
+      icon: ReceiptText,
+      accent: 'text-[#7cc7ff]',
+      href: '/dashboard/orders',
+    },
+    {
       label: 'Total spent',
       value: money(totalSpendUsd),
       badge: `+${money(spendUsd)} this month`,
@@ -161,9 +176,10 @@ export default async function DashboardOverviewPage() {
       {/* Header */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-muted">
+          <p className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-muted">
             <span className="flex h-5 w-5 items-center justify-center rounded-md border border-line bg-elevated"><Activity className="h-3 w-3 text-brand" /></span>
             Customer workspace <span className="text-muted/50">/</span> <span className="text-ink">System Overview</span>
+            <Badge variant={viewer.status === 'ACTIVE' ? 'success' : 'warning'}>Account: {accountStatusLabel}</Badge>
           </p>
           <h1 className="mt-2 font-display text-[28px] font-extrabold tracking-[-0.04em] text-ink sm:text-[34px]">
             Welcome back, {firstName}.

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Archive, ArchiveRestore, Ban, CircleCheck, Power, RefreshCw, RotateCcw, Send, Trash2, Undo2, Wallet, XCircle } from 'lucide-react';
+import { Archive, ArchiveRestore, Ban, CircleCheck, Power, RefreshCw, RotateCcw, Save, Send, Star, Trash2, Undo2, Wallet, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { adminApi, ActionButton, Feedback, useAdminAction } from '@/components/admin/admin-kit';
 
@@ -157,25 +157,58 @@ export function AdminCustomerPanel({ userId, status, walletUsd, isSelf, roleKey 
   const { busy, feedback, run } = useAdminAction();
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
+  const [reason, setReason] = useState('');
   const nextStatus = status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+  const statusLocked = isSelf || roleKey === 'SUPER_ADMIN';
+  const reasonReady = reason.trim().length >= 3;
 
   return (
     <div className="space-y-5">
       <div>
         <h2 className="font-display text-base font-bold text-ink">Account controls</h2>
-        <p className="mt-1 text-xs leading-relaxed text-muted">Suspending an account signs the user out everywhere and blocks sign-in. Server records and invoices stay intact. Super Admin accounts are protected.</p>
+        <p className="mt-1 text-xs leading-relaxed text-muted">Banning blocks sign-in, orders and service actions and revokes all active sessions immediately. Suspending blocks sign-in and revokes sessions. Server records and invoices stay intact. Super Admin accounts are protected.</p>
+        <div className="mt-3">
+          <label className="mb-1 block text-[11px] font-bold text-ink" htmlFor="status-reason">Reason for ban or unban (required) *</label>
+          <input id="status-reason" className="input-base h-10 text-sm" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={300} placeholder="Policy violation, ticket #123, chargeback review" />
+        </div>
         <div className="mt-3 flex flex-wrap gap-2">
-          <ActionButton
-            variant={nextStatus === 'SUSPENDED' ? 'danger' : 'primary'}
-            size="md"
-            busy={busy === 'status'}
-            disabled={isSelf || roleKey === 'SUPER_ADMIN'}
-            confirmText={nextStatus === 'SUSPENDED' ? 'Suspend this account and sign out all of its sessions?' : 'Reactivate this account?'}
-            onClick={() => run('status', async () => { await adminApi(`customers/${userId}`, 'PATCH', { status: nextStatus }); return `Account is now ${nextStatus}.`; })}
-          >
-            {nextStatus === 'SUSPENDED' ? <XCircle className="h-4 w-4" /> : <CircleCheck className="h-4 w-4" />} {nextStatus === 'SUSPENDED' ? 'Suspend account' : 'Reactivate account'}
-          </ActionButton>
+          {status === 'BANNED' ? (
+            <ActionButton
+              variant="primary"
+              size="md"
+              busy={busy === 'unban'}
+              disabled={statusLocked || !reasonReady}
+              confirmText="Unban this account and restore ACTIVE status?"
+              onClick={() => run('unban', async () => { await adminApi(`customers/${userId}/unban`, 'POST', { reason: reason.trim(), confirm: true }); setReason(''); return 'Account is now ACTIVE.'; })}
+            >
+              <CircleCheck className="h-4 w-4" /> Unban account
+            </ActionButton>
+          ) : (
+            <>
+              <ActionButton
+                variant={nextStatus === 'SUSPENDED' ? 'danger' : 'primary'}
+                size="md"
+                busy={busy === 'status'}
+                disabled={statusLocked}
+                confirmText={nextStatus === 'SUSPENDED' ? 'Suspend this account and sign out all of its sessions?' : 'Reactivate this account?'}
+                onClick={() => run('status', async () => { await adminApi(`customers/${userId}`, 'PATCH', { status: nextStatus }); return `Account is now ${nextStatus}.`; })}
+              >
+                {nextStatus === 'SUSPENDED' ? <XCircle className="h-4 w-4" /> : <CircleCheck className="h-4 w-4" />} {nextStatus === 'SUSPENDED' ? 'Suspend account' : 'Reactivate account'}
+              </ActionButton>
+              <ActionButton
+                variant="danger"
+                size="md"
+                busy={busy === 'ban'}
+                disabled={statusLocked || !reasonReady || roleKey === 'SUPER_ADMIN'}
+                confirmText="Ban this account? Login, orders and service actions are blocked and all sessions are revoked immediately."
+                onClick={() => run('ban', async () => { await adminApi(`customers/${userId}/ban`, 'POST', { reason: reason.trim(), confirm: true }); setReason(''); return 'Account is now BANNED.'; })}
+              >
+                <Ban className="h-4 w-4" /> Ban account
+              </ActionButton>
+            </>
+          )}
           {isSelf && <span className="self-center text-[11px] text-muted">You cannot change the status of your own account.</span>}
+          {!statusLocked && !reasonReady && <span className="self-center text-[11px] text-muted">Enter a reason to enable ban or unban.</span>}
         </div>
       </div>
 
@@ -203,6 +236,69 @@ export function AdminCustomerPanel({ userId, status, walletUsd, isSelf, roleKey 
       </form>
       <Feedback message={feedback} />
     </div>
+  );
+}
+
+/* ------------------------- Customer favourite toggle ----------------------- */
+
+export function AdminFavoriteButton({ customerId, initialFavorite }: { customerId: string; initialFavorite: boolean }) {
+  const { busy, feedback, run } = useAdminAction();
+  const [favorite, setFavorite] = useState(initialFavorite);
+  return (
+    <div>
+      <ActionButton
+        size="sm"
+        variant={favorite ? 'primary' : 'secondary'}
+        busy={busy === 'favorite'}
+        onClick={() =>
+          run('favorite', async () => {
+            const result = await adminApi<{ favorite: boolean }>(`customers/${customerId}/favorite`, 'POST', {});
+            setFavorite(result.favorite);
+            return result.favorite ? 'Added to your favourite customers.' : 'Removed from your favourite customers.';
+          })
+        }
+      >
+        <Star className={favorite ? 'h-3.5 w-3.5 fill-current' : 'h-3.5 w-3.5'} /> {favorite ? 'Favourited' : 'Add to favourites'}
+      </ActionButton>
+      <Feedback message={feedback} />
+    </div>
+  );
+}
+
+/* ------------------------ Customer-safe order description ------------------ */
+
+export function AdminOrderDescriptionForm({ orderId, initialDescription }: { orderId: string; initialDescription: string }) {
+  const { busy, feedback, run } = useAdminAction();
+  const [draft, setDraft] = useState(initialDescription);
+  const [confirmed, setConfirmed] = useState(false);
+  const before = initialDescription.trim() || '(no description yet)';
+  const after = draft.trim() || '(empty — clears the description)';
+  const unchanged = draft.trim() === initialDescription.trim();
+  return (
+    <section className="card-base p-5 sm:p-6">
+      <h2 className="font-display text-base font-bold text-ink">Customer-safe order description</h2>
+      <p className="mt-1 text-xs leading-relaxed text-muted">Shown read-only to the customer on their order queue. Maximum 500 characters. Do not include internal supplier, panel or infrastructure details.</p>
+      <label className="mt-3 block text-[11px] font-bold text-ink" htmlFor="customer-description">Description</label>
+      <textarea id="customer-description" className="input-base mt-1 min-h-[96px] py-2.5 text-sm" maxLength={500} value={draft} onChange={(event) => { setDraft(event.target.value); setConfirmed(false); }} placeholder="Your server is being set up. Our team will update this note as provisioning progresses." />
+      <div className="mt-1 flex items-center justify-between text-[11px] text-muted"><span>Customer-safe wording only.</span><span>{draft.length}/500</span></div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div className="rounded-xl border border-line bg-elevated/40 p-3"><p className="text-[10px] font-bold uppercase tracking-wider text-muted">Before</p><p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-ink">{before}</p></div>
+        <div className="rounded-xl border border-brand/30 bg-brand-soft/30 p-3"><p className="text-[10px] font-bold uppercase tracking-wider text-muted">After</p><p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-ink">{after}</p></div>
+      </div>
+      <label className="mt-3 flex items-center gap-2 text-xs font-semibold text-ink"><input type="checkbox" checked={confirmed} disabled={unchanged} onChange={(event) => setConfirmed(event.target.checked)} className="h-4 w-4" /> I confirm this description is customer-safe and should replace the current one.</label>
+      <div className="mt-3">
+        <ActionButton
+          size="md"
+          variant="primary"
+          busy={busy === 'description'}
+          disabled={!confirmed || unchanged}
+          onClick={() => run('description', async () => { await adminApi(`orders/${orderId}/description`, 'POST', { description: draft.trim(), confirm: true }); setConfirmed(false); return 'Customer-safe description saved.'; })}
+        >
+          <Save className="h-4 w-4" /> {busy === 'description' ? 'Saving…' : 'Apply description'}
+        </ActionButton>
+      </div>
+      <Feedback message={feedback} />
+    </section>
   );
 }
 

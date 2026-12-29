@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  Activity, Archive, CalendarClock, Cpu, Database, FolderOpen, HardDrive, LayoutDashboard, MemoryStick, Network, Play, Power, RefreshCw, RotateCw, Settings, ShieldAlert, SlidersHorizontal, Square, Terminal, Users, Wifi,
+  Activity, Archive, CalendarClock, Cpu, Database, FolderOpen, HardDrive, LayoutDashboard, Loader2, MemoryStick, Network, Play, Power, RefreshCw, RotateCw, Settings, ShieldAlert, SlidersHorizontal, Square, Terminal, Users, Wifi,
 } from 'lucide-react';
 import { Badge, Button, StatusBadge } from '@/components/ui';
 import { Card, ConfirmDialog, EmptyLine, ErrorAlert, Feedback, Labeled, LoadingBlock, formatBytes, formatUptime, soulixerCall, useLoad } from '@/components/soulixer/ui';
@@ -87,10 +87,10 @@ export function SoulixerServicePanel({
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Power controls">
-            <Button type="button" size="sm" onClick={() => void sendPower('start')} disabled={powerBusy !== null} aria-label="Start server"><Play className="h-3.5 w-3.5" aria-hidden="true" /> {powerBusy === 'start' ? 'Starting…' : 'Start'}</Button>
-            <Button type="button" size="sm" variant="secondary" onClick={() => void sendPower('restart')} disabled={powerBusy !== null} aria-label="Restart server"><RotateCw className="h-3.5 w-3.5" aria-hidden="true" /> {powerBusy === 'restart' ? 'Restarting…' : 'Restart'}</Button>
-            <Button type="button" size="sm" variant="secondary" onClick={() => setConfirmStop(true)} disabled={powerBusy !== null} aria-label="Stop server"><Square className="h-3.5 w-3.5" aria-hidden="true" /> {powerBusy === 'stop' ? 'Stopping…' : 'Stop'}</Button>
-            {canAdmin && <Button type="button" size="sm" variant="danger" onClick={() => setConfirmKill(true)} disabled={powerBusy !== null} aria-label="Force kill server process"><Power className="h-3.5 w-3.5" aria-hidden="true" /> Kill</Button>}
+            <Button type="button" size="md" className="min-h-[44px] min-w-[104px]" onClick={() => void sendPower('start')} disabled={powerBusy !== null} aria-label="Start server">{powerBusy === 'start' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Play className="h-4 w-4" aria-hidden="true" />} {powerBusy === 'start' ? 'Starting…' : 'Start'}</Button>
+            <Button type="button" size="md" className="min-h-[44px] min-w-[104px]" variant="secondary" onClick={() => void sendPower('restart')} disabled={powerBusy !== null} aria-label="Restart server">{powerBusy === 'restart' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <RotateCw className="h-4 w-4" aria-hidden="true" />} {powerBusy === 'restart' ? 'Restarting…' : 'Restart'}</Button>
+            <Button type="button" size="md" className="min-h-[44px] min-w-[104px]" variant="secondary" onClick={() => setConfirmStop(true)} disabled={powerBusy !== null} aria-label="Stop server">{powerBusy === 'stop' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Square className="h-4 w-4" aria-hidden="true" />} {powerBusy === 'stop' ? 'Stopping…' : 'Stop'}</Button>
+            {canAdmin && <Button type="button" size="md" className="min-h-[44px]" variant="danger" onClick={() => setConfirmKill(true)} disabled={powerBusy !== null} aria-label="Force kill server process"><Power className="h-4 w-4" aria-hidden="true" /> Kill</Button>}
           </div>
         </div>
         {powerFeedback && <div className="mt-3"><Feedback message={powerFeedback} /></div>}

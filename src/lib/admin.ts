@@ -17,6 +17,8 @@ export const ADMIN_SECTION_PERMISSIONS: Record<string, PermissionKey | null> = {
   soulixer: 'customers.manage',
   gateways: 'payments.manage',
   crypto: 'payments.manage',
+  'payment-maintenance': 'payments.manage',
+  'price-sync': 'settings.manage',
   currency: 'settings.manage',
   transactions: 'payments.manage',
   invoices: 'invoices.manage',

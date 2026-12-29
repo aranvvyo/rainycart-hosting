@@ -14,7 +14,7 @@ const LINKS = [
   { href: '/products', label: 'Products' },
   { href: '/pricing', label: 'Pricing' },
   { href: '/#locations', label: 'Locations' },
-  { href: '/reseller', label: 'Reseller' },
+  { href: '/partners', label: 'Partners' },
 ];
 
 export function PublicNav({

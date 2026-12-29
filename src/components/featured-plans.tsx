@@ -8,7 +8,7 @@ import { buttonClass } from '@/components/ui';
 import type { CatalogProduct } from '@/lib/pricing';
 import { mbToGb } from '@/lib/format';
 
-export function FeaturedPlans({ products }: { products: CatalogProduct[] }) {
+export function FeaturedPlans({ products, inrRate = 0 }: { products: CatalogProduct[]; inrRate?: number }) {
   const { currency, rates } = useCurrency();
   return (
     <div className="grid gap-5 md:grid-cols-3">
@@ -47,11 +47,19 @@ export function FeaturedPlans({ products }: { products: CatalogProduct[] }) {
             </div>
             <h3 className="mt-5 font-display text-xl font-bold tracking-tight text-ink">{product.name}</h3>
             <p className="mt-2 min-h-[42px] text-sm leading-relaxed text-muted">{product.tagline}</p>
-            <div className="mt-5 flex items-end gap-1.5">
+            <div className="mt-5 flex flex-wrap items-end gap-x-1.5 gap-y-1">
               <span className="text-xs font-semibold text-muted">from</span>
               <span className="font-display text-4xl font-bold tracking-[-0.04em] text-ink">{formatted}</span>
               <span className="pb-1 text-sm text-muted">/mo</span>
             </div>
+            {currency !== 'INR' && inrRate > 0 && (
+              <p className="mt-1 text-xs font-semibold text-muted">
+                ≈ {new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Math.round(monthlyUsd * inrRate))}/mo in INR
+              </p>
+            )}
+            <p className="mt-2 text-[11px] font-semibold text-muted">
+              Status: <span className={product.pterodactylReady || product.category !== 'GAME_SERVER' ? 'text-brand' : 'text-warning'}>{product.pterodactylReady || product.category !== 'GAME_SERVER' ? 'Available to order' : 'Setup pending'}</span>
+            </p>
             <div className="mt-6 grid grid-cols-2 gap-2.5 text-xs">
               <Spec icon={<Cpu className="h-3.5 w-3.5" />} label={`${config?.cpuCores ?? 0} vCPU`} />
               <Spec icon={<MemoryStick className="h-3.5 w-3.5" />} label={`${mbToGb(config?.memoryMb ?? 0)} GB RAM`} />

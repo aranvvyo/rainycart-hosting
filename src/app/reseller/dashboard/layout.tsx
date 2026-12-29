@@ -8,9 +8,9 @@ export const dynamic = 'force-dynamic';
 
 export default async function ResellerDashboardLayout({ children }: { children: ReactNode }) {
   const viewer = await getViewer();
-  if (!viewer) redirect('/login?next=/reseller/dashboard');
-  const reseller = await prisma.reseller.findUnique({ where: { userId: viewer.id } });
-  if (!reseller || reseller.status !== 'ACTIVE') redirect('/reseller');
+  if (!viewer) redirect('/login?next=/partners/dashboard');
+  const partner = await prisma.reseller.findUnique({ where: { userId: viewer.id } });
+  if (!partner || partner.status !== 'ACTIVE') redirect('/partners');
   const unread = await prisma.notification.count({ where: { userId: viewer.id, readAt: null } });
   return (
     <ResellerShell
@@ -18,10 +18,10 @@ export default async function ResellerDashboardLayout({ children }: { children: 
       user={{
         name: viewer.name,
         email: viewer.email,
-        roleLabel: `Reseller · ${reseller.companyName || 'Partner'}`,
+        roleLabel: `Partner · ${partner.companyName || 'Partner'}`,
         accountLinks: [
-          { href: '/reseller/dashboard', label: 'Reseller dashboard' },
-          { href: '/reseller/docs', label: 'API documentation' },
+          { href: '/partners/dashboard', label: 'Partner dashboard' },
+          { href: '/partners/docs', label: 'API documentation' },
           { href: '/dashboard/settings', label: 'Account settings' },
         ],
       }}

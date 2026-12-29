@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { ArrowLeft, FileText, LifeBuoy, ReceiptText, Server, Users } from 'lucide-react';
-import { AdminCustomerPanel } from '@/components/admin/admin-actions';
+import { AdminCustomerPanel, AdminFavoriteButton } from '@/components/admin/admin-actions';
 import { Badge, EmptyState, PageHeader, StatusBadge } from '@/components/ui';
 import { canViewSection, requireAdminPage } from '@/lib/admin';
 import { ORDER_STATUS_LABELS, type CurrencyCode } from '@/lib/constants';
@@ -31,6 +31,7 @@ export default async function AdminCustomerDetailPage({ params }: { params: Prom
     },
   });
   if (!user) notFound();
+  const favorite = await prisma.adminFavorite.findUnique({ where: { adminId_customerId: { adminId: viewer.id, customerId: user.id } } });
 
   return (
     <div>
@@ -43,6 +44,7 @@ export default async function AdminCustomerDetailPage({ params }: { params: Prom
           <Badge variant={user.twoFactorEnabled ? 'success' : 'outline'}>2FA {user.twoFactorEnabled ? 'on' : 'off'}</Badge>
           {user.reseller && <Badge variant={user.reseller.status === 'ACTIVE' ? 'success' : 'warning'}>Reseller · {user.reseller.status}</Badge>}
           {user.affiliate && <Badge variant={user.affiliate.status === 'ACTIVE' ? 'success' : 'warning'}>Affiliate · {user.affiliate.status}</Badge>}
+          <AdminFavoriteButton customerId={user.id} initialFavorite={Boolean(favorite)} />
         </div>
       </PageHeader>
 

@@ -21,8 +21,8 @@ const COLUMNS: { title: string; links: { label: string; href: string }[] }[] = [
       { label: 'Why Swappy', href: '/#why' },
       { label: 'Global locations', href: '/#locations' },
       { label: 'Pricing', href: '/pricing' },
-      { label: 'Reseller program', href: '/reseller' },
-      { label: 'Reseller API docs', href: '/reseller/docs' },
+      { label: 'Partner program', href: '/partners' },
+      { label: 'Partner API docs', href: '/partners/docs' },
     ],
   },
   {

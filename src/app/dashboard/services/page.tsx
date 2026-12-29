@@ -31,7 +31,7 @@ export default async function ServicesPage() {
     <div>
       <PageHeader
         title="My Services"
-        description="Every server you own, with the actions your provider actually supports. VPS and RDP services are managed manually by our team; game servers connect to Pterodactyl."
+        description="Every server you own, with the actions your provider actually supports. VPS and RDP services are managed manually by our team; game services connect to our game panel."
         actions={<ButtonLink href="/pricing" size="md"><PlusCircle className="h-4 w-4" /> Order new service</ButtonLink>}
       />
 
@@ -79,7 +79,7 @@ export default async function ServicesPage() {
           <EmptyState
             icon={Server}
             title="You have not ordered a service yet"
-            description="Choose a Linux VPS, Windows RDP desktop, dedicated machine or Pterodactyl game server. Configure it your way and pay in your preferred currency."
+            description="Choose a Linux VPS, Windows RDP desktop, dedicated machine or game server. Configure it your way and pay in your preferred currency."
             action={<ButtonLink href="/pricing" size="lg">Explore plans <ArrowRight className="h-4 w-4" /></ButtonLink>}
           />
         </div>
@@ -105,7 +105,7 @@ export default async function ServicesPage() {
                     <div className="min-w-0">
                       <h2 className="truncate font-display text-lg font-bold tracking-tight text-ink">{service.name}</h2>
                       <p className="mt-0.5 text-xs text-muted">
-                        {isGame ? 'Pterodactyl game server' : 'Managed infrastructure'} · {BILLING_CYCLES[service.billingCycle as BillingCycleCode]?.label ?? service.billingCycle}
+                        {isGame ? 'Game server' : 'Managed infrastructure'} · {BILLING_CYCLES[service.billingCycle as BillingCycleCode]?.label ?? service.billingCycle}
                       </p>
                     </div>
                   </div>
@@ -176,7 +176,7 @@ export default async function ServicesPage() {
                   {canCancel && <CancelServiceButton serviceId={service.id} />}
                   {!hasConsole && (
                     <span className="ml-auto hidden items-center gap-1.5 text-[11px] text-muted sm:inline-flex">
-                      <LifeBuoy className="h-3.5 w-3.5" /> Reinstall and console are available on Pterodactyl game servers.
+                      <LifeBuoy className="h-3.5 w-3.5" /> Reinstall and console are available on managed game servers.
                     </span>
                   )}
                 </div>

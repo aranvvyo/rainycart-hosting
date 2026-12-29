@@ -15,13 +15,25 @@ export const metadata: Metadata = { title: 'Admin Orders' };
 
 const FILTERS = ['ALL', 'PENDING_PAYMENT', 'PROVISIONING', 'ACTIVE', 'PROVISIONING_FAILED', 'FAILED', 'REFUNDED', 'CANCELLED'];
 
-export default async function AdminOrdersPage({ searchParams }: { searchParams: Promise<{ status?: string; page?: string; limit?: string }> }) {
+export default async function AdminOrdersPage({ searchParams }: { searchParams: Promise<{ status?: string; page?: string; limit?: string; q?: string }> }) {
   const viewer = await requireAdminPage();
   if (!canViewSection(viewer, 'orders')) return <AccessDenied />;
-  const { status, page: pageParam, limit: limitParam } = await searchParams;
+  const { status, page: pageParam, limit: limitParam, q } = await searchParams;
+  const query = (q ?? '').trim().slice(0, 100);
   const filter = status && FILTERS.includes(status) ? status : 'ALL';
   const where = {
     ...(filter !== 'ALL' ? { status: filter as 'PENDING_PAYMENT' } : {}),
+    ...(query
+      ? {
+          OR: [
+            { orderNumber: { contains: query, mode: 'insensitive' as const } },
+            { customerEmail: { contains: query, mode: 'insensitive' as const } },
+            { customerName: { contains: query, mode: 'insensitive' as const } },
+            { user: { email: { contains: query, mode: 'insensitive' as const } } },
+            { user: { name: { contains: query, mode: 'insensitive' as const } } },
+          ],
+        }
+      : {}),
   };
   const { page, limit, skip, totalPages } = parsePageParams({ page: pageParam, limit: limitParam }, { defaultLimit: 25 });
   const [orders, counts, total] = await Promise.all([
@@ -34,6 +46,12 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
   return (
     <div>
       <PageHeader title="Orders" description="Every order with its payment, provisioning and service state. Paid orders move automatically to provisioning; failed or manual orders can be retried or completed here." />
+      <form className="mb-5 flex max-w-xl flex-wrap items-center gap-2" action="/admin/orders">
+        {filter !== 'ALL' && <input type="hidden" name="status" value={filter} />}
+        <div className="relative min-w-[220px] flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" /><input name="q" defaultValue={query} className="input-base pl-9" placeholder="Search order number, customer name or email" aria-label="Search orders" /></div>
+        <button type="submit" className="inline-flex h-10 items-center rounded-xl bg-brand px-4 text-xs font-bold text-brand-ink transition hover:bg-brand-strong">Search</button>
+        {query && <Link href={filter === 'ALL' ? '/admin/orders' : `/admin/orders?status=${filter}`} className="inline-flex h-10 items-center rounded-xl border border-line bg-card px-3 text-xs font-bold text-muted hover:text-ink">Clear</Link>}
+      </form>
       <div className="mb-5 flex flex-wrap gap-2">
         {FILTERS.map((item) => (
           <Link key={item} href={item === 'ALL' ? '/admin/orders' : `/admin/orders?status=${item}`} className={cn('inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition', filter === item ? 'border-brand bg-brand text-brand-ink' : 'border-line bg-card text-muted hover:border-brand/40 hover:text-ink')}>
@@ -68,7 +86,7 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
           ))}
         </div>
       )}
-      <Pagination page={page} pages={totalPages(total)} basePath="/admin/orders" params={{ status: filter === 'ALL' ? undefined : filter }} />
+      <Pagination page={page} pages={totalPages(total)} basePath="/admin/orders" params={{ status: filter === 'ALL' ? undefined : filter, q: query || undefined }} />
     </div>
   );
 }

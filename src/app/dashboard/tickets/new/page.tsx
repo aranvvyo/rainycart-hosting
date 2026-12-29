@@ -27,7 +27,7 @@ export default async function NewTicketPage({ searchParams }: { searchParams: Pr
             <ul className="mt-3 list-disc space-y-2 pl-4">
               <li>Include your service name, order or invoice number when relevant.</li>
               <li>Share the exact error message, what you expected and what you tried.</li>
-              <li>For Pterodactyl issues, mention whether the server starts and what the console shows.</li>
+              <li>For game server issues, mention whether the server starts and what the console shows.</li>
               <li>Never send passwords, API keys, card details or crypto seed phrases.</li>
             </ul>
           </div>

@@ -11,6 +11,7 @@ import { CURRENCIES, PAYMENT_STATUS_LABELS, type CurrencyCode } from '@/lib/cons
 import { formatDate, formatDateTime, formatMoney, relativeTime, titleCase } from '@/lib/format';
 import { prisma } from '@/lib/prisma';
 import { getFamGatewayConfig, getNowPaymentsConfig } from '@/lib/settings';
+import { CUSTOMER_MAINTENANCE_MESSAGE, getPaymentMaintenance } from '@/lib/payments/maintenance';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Invoice' };
@@ -35,7 +36,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
     },
   });
   if (!invoice) notFound();
-  const [fam, now, refunds] = await Promise.all([getFamGatewayConfig(), getNowPaymentsConfig(), invoice.order ? prisma.refundRequest.findMany({ where: { orderId: invoice.order.id }, orderBy: { createdAt: 'desc' }, take: 10 }) : Promise.resolve([])]);
+  const [fam, now, maintenance, refunds] = await Promise.all([getFamGatewayConfig(), getNowPaymentsConfig(), getPaymentMaintenance(), invoice.order ? prisma.refundRequest.findMany({ where: { orderId: invoice.order.id }, orderBy: { createdAt: 'desc' }, take: 10 }) : Promise.resolve([])]);
   const currency = invoice.currency as CurrencyCode;
   const refundableStatuses = ['PAID', 'PROVISIONING', 'ACTIVE', 'SUSPENDED', 'EXPIRED', 'PROVISIONING_FAILED'];
   const canRequestRefund = Boolean(invoice.order && refundableStatuses.includes(invoice.order.status));
@@ -145,7 +146,23 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
             <p className="mt-1 text-xs leading-relaxed text-muted">
               This order is waiting for payment. Wallet settlement is in USD. FamGateway settles in INR (converted from the USD base at the current effective rate). NOWPayments settles in USD. The invoice above keeps its original {currency} amounts.
             </p>
-            <div className="mt-4 max-w-sm"><PayOrderPanel orderId={invoice.order.id} gateways={{ famgateway: fam.enabled && fam.configured, nowpayments: now.enabled && now.configured }} /></div>
+            <div className="mt-4 max-w-xl">
+              <PayOrderPanel
+                orderId={invoice.order.id}
+                gateways={{
+                  famgateway: fam.enabled && fam.configured && !maintenance.famgateway.disabled,
+                  nowpayments: now.enabled && now.configured && !maintenance.nowpayments.disabled,
+                  maintenance: {
+                    famgateway: maintenance.famgateway.disabled ? CUSTOMER_MAINTENANCE_MESSAGE.famgateway : null,
+                    nowpayments: maintenance.nowpayments.disabled ? CUSTOMER_MAINTENANCE_MESSAGE.nowpayments : null,
+                  },
+                }}
+                invoiceNumber={invoice.invoiceNumber}
+                productName={invoice.order.items.map((item) => item.productName).join(', ')}
+                orderTotal={Number(invoice.total)}
+                invoiceCurrency={currency}
+              />
+            </div>
           </div>
         )}
       </div>

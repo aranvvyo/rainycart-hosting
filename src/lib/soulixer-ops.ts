@@ -227,3 +227,14 @@ export function scrubForCustomer<T>(value: T): T {
 export function containsSupplierTerm(text: string): boolean {
   return SUPPLIER_TERM.test(text);
 }
+
+/** Rewrites supplier wording into neutral customer copy. Use for editable content that may predate the confidentiality rule. */
+export function customerSafeCopy(text: string): string {
+  return text
+    .replace(/soulixer/gi, '')
+    .replace(/pterodactyl/gi, 'game panel')
+    .replace(/reseller/gi, 'partner')
+    .replace(/rsl_/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}

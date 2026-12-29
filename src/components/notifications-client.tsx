@@ -12,6 +12,7 @@ export interface NotificationRow {
   title: string;
   body: string;
   type: string;
+  kind?: string | null;
   link: string | null;
   readAt: string | null;
   createdAt: string;
@@ -54,7 +55,7 @@ export function NotificationsClient({ items }: { items: NotificationRow[] }) {
   return (
     <div>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-muted">{unread > 0 ? `${unread} unread notification${unread === 1 ? '' : 's'}` : 'All caught up.'}</p>
+        <p className="text-xs text-muted">{unread > 0 ? `${unread} unread on this page${unread === 1 ? '' : ''}` : 'All caught up on this page.'}</p>
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" variant="secondary" onClick={() => void act('all')} disabled={busy !== null || unread === 0}><CheckCheck className="h-3.5 w-3.5" /> Mark all read</Button>
           <Button type="button" size="sm" variant="ghost" onClick={() => void act('clear')} disabled={busy !== null || items.every((item) => !item.readAt)}><Trash2 className="h-3.5 w-3.5" /> Clear read</Button>

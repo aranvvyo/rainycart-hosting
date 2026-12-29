@@ -23,6 +23,38 @@ const FILTERS = [
 
 const PAGE_SIZE = 10;
 
+const PROGRESS: Record<string, { percent: number; next: string }> = {
+  PENDING_PAYMENT: { percent: 25, next: 'Complete payment from your invoice to start provisioning.' },
+  PAID: { percent: 40, next: 'Payment is verified. Your order is queued for provisioning.' },
+  PROVISIONING: { percent: 65, next: 'Our team is setting up your service. Watch this page and your notifications for updates.' },
+  ACTIVE: { percent: 100, next: 'Your service is active. Open My Services to manage it.' },
+  SUSPENDED: { percent: 100, next: 'Contact support to restore this service.' },
+  FAILED: { percent: 100, next: 'Payment did not complete. Start a new payment attempt from your invoice.' },
+  PROVISIONING_FAILED: { percent: 100, next: 'Provisioning needs attention. Our team has been notified; open a support ticket if you need help.' },
+  CANCELLED: { percent: 100, next: 'This order was cancelled. You can place a new order any time.' },
+  REFUNDED: { percent: 100, next: 'This order was refunded. Check your wallet or transactions for details.' },
+  EXPIRED: { percent: 100, next: 'This order expired. Place a new order to continue.' },
+};
+
+function OrderProgress({ status }: { status: string }) {
+  const meta = PROGRESS[status] ?? { percent: 50, next: 'Track updates on this page.' };
+  const steps = ['Order placed', 'Payment', 'Provisioning', 'Active'];
+  const reached = status === 'PENDING_PAYMENT' || status === 'FAILED' ? 1 : status === 'PAID' ? 2 : status === 'PROVISIONING' ? 3 : 4;
+  return (
+    <div className="mt-2 w-full max-w-xl">
+      <div className="flex items-center gap-1.5" aria-label={`Order progress: ${meta.percent}%`}>
+        {steps.map((step, index) => (
+          <div key={step} className="flex flex-1 flex-col gap-1">
+            <span className={cn('h-1.5 rounded-full', index < reached ? 'bg-brand' : 'bg-elevated')} />
+            <span className={cn('text-[9px] font-bold uppercase tracking-wider', index < reached ? 'text-brand' : 'text-muted/70')}>{step}</span>
+          </div>
+        ))}
+      </div>
+      <p className="mt-1.5 text-[11px] leading-relaxed text-muted"><strong className="font-bold text-ink">Next step:</strong> {meta.next}</p>
+    </div>
+  );
+}
+
 export default async function MyOrdersPage({ searchParams }: { searchParams: Promise<{ status?: string; page?: string }> }) {
   const viewer = await getViewer();
   if (!viewer) redirect('/login?next=/dashboard/orders');
@@ -97,9 +129,16 @@ export default async function MyOrdersPage({ searchParams }: { searchParams: Pro
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-bold text-ink">{order.items.map((item) => item.productName).join(', ') || 'Order'}</p>
                     <p className="mt-0.5 truncate font-mono text-[11px] text-muted">
-                      {order.orderNumber} · {relativeTime(order.createdAt)}
+                      {order.orderNumber} · created {formatDate(order.createdAt)} · {relativeTime(order.createdAt)}
                       {first ? ` · ${CURRENCIES[currency]?.symbol ?? ''}${Number(order.total).toFixed(2)} ${currency}` : ''}
                     </p>
+                    <OrderProgress status={order.status} />
+                    {order.customerDescription && (
+                      <div className="mt-2 rounded-xl border border-line bg-elevated/40 px-3.5 py-2.5 text-xs leading-relaxed text-ink">
+                        <span className="mb-0.5 block text-[10px] font-bold uppercase tracking-wider text-muted">Update from our team (read-only)</span>
+                        <span className="whitespace-pre-wrap">{order.customerDescription}</span>
+                      </div>
+                    )}
                     <div className="mt-1 flex flex-wrap gap-2 text-[10px] text-muted">
                       {order.payments.slice(0, 1).map((payment, index) => (
                         <span key={index} className="rounded-full border border-line bg-elevated px-2 py-0.5">

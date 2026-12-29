@@ -13,6 +13,7 @@ import { paymentProviders } from './providers';
 import { createFamOrder, verifyFamOrder, FamGatewayError } from './famgateway';
 import { createNowInvoice, getNowPayment, NowPaymentsError } from './nowpayments';
 import { mapCryptoStatus, normaliseProviderStatus } from './crypto-status';
+import { CUSTOMER_MAINTENANCE_MESSAGE, getGatewayMaintenance, type MaintenanceGateway } from './maintenance';
 
 export class PaymentError extends Error {
   status: number;
@@ -27,6 +28,8 @@ export interface PaymentInstructions {
   paymentId: string;
   orderId: string;
   orderNumber: string;
+  invoiceId: string | null;
+  invoiceNumber: string | null;
   gateway: string;
   status: string;
   currency: Currency;
@@ -40,6 +43,10 @@ export interface PaymentInstructions {
   checkoutUrl: string | null;
   qrUrl: string | null;
   upiIntent: string | null;
+  /** Real provider-supplied payment address or UPI ID. Never generated locally. */
+  paymentAddress: string | null;
+  /** Real network or chain name from the provider response when one exists. */
+  network: string | null;
   expiresAt: string | null;
   orderStatus: string;
   alreadyPaid?: boolean;
@@ -49,11 +56,34 @@ function appUrl(): string {
   return (process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
 }
 
-function toInstructions(payment: Payment, order: { id: string; orderNumber: string; status: string }, rateFetchedAt: string | null = null): PaymentInstructions {
+function firstString(raw: unknown, keys: string[]): string | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const row = raw as Record<string, unknown>;
+  for (const key of keys) {
+    const value = row[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  for (const value of Object.values(row)) {
+    if (value && typeof value === 'object') {
+      const nested = firstString(value, keys);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+
+function toInstructions(
+  payment: Payment,
+  order: { id: string; orderNumber: string; status: string },
+  rateFetchedAt: string | null = null,
+  invoiceNumber: string | null = null
+): PaymentInstructions {
   return {
     paymentId: payment.id,
     orderId: order.id,
     orderNumber: order.orderNumber,
+    invoiceId: payment.invoiceId ?? null,
+    invoiceNumber,
     gateway: payment.gateway,
     status: payment.status,
     currency: payment.currency,
@@ -66,6 +96,8 @@ function toInstructions(payment: Payment, order: { id: string; orderNumber: stri
     checkoutUrl: payment.providerCheckoutUrl,
     qrUrl: payment.qrUrl,
     upiIntent: payment.upiIntent,
+    paymentAddress: firstString(payment.rawResponse, ['upi_id', 'pay_address', 'payment_address', 'address']),
+    network: firstString(payment.rawResponse, ['pay_currency', 'network', 'chain']),
     expiresAt: payment.expiresAt?.toISOString() ?? null,
     orderStatus: order.status,
   };
@@ -102,7 +134,7 @@ export async function startPayment(
   if (order.status === 'ACTIVE' || order.status === 'PAID' || order.status === 'PROVISIONING') {
     const lastPayment = order.payments.find((p) => p.status === 'SUCCESS') ?? order.payments[order.payments.length - 1];
     if (!lastPayment) throw new PaymentError('This order is already paid.', 409);
-    return { ...toInstructions(lastPayment, order), alreadyPaid: true };
+    return { ...toInstructions(lastPayment, order, null, order.invoice?.invoiceNumber ?? null), alreadyPaid: true };
   }
   if (order.status !== 'PENDING_PAYMENT' && order.status !== 'FAILED') {
     throw new PaymentError(`This order cannot be paid while its status is ${order.status}.`, 409);
@@ -112,13 +144,19 @@ export async function startPayment(
     const payment = await prisma.payment.findUnique({ where: { idempotencyKey: `wallet:${order.id}` } });
     const refreshed = await prisma.order.findUnique({ where: { id: order.id } });
     if (!payment || !refreshed) throw new PaymentError('Wallet payment could not be completed.', 500);
-    return { ...toInstructions(payment, refreshed), alreadyPaid: res.alreadyProcessed };
+    return { ...toInstructions(payment, refreshed, null, order.invoice?.invoiceNumber ?? null), alreadyPaid: res.alreadyProcessed };
+  }
+
+  // Maintenance is enforced on the server for every new gateway attempt. Existing invoices and confirmed payments stay intact.
+  if (gateway === 'famgateway' || gateway === 'nowpayments') {
+    const maintenance = await getGatewayMaintenance(gateway as MaintenanceGateway);
+    if (maintenance.disabled) throw new PaymentError(CUSTOMER_MAINTENANCE_MESSAGE[gateway as MaintenanceGateway], 503);
   }
 
   const existingPending = order.payments.find(
     (p) => p.gateway === gateway && p.status === 'PENDING' && p.expiresAt && p.expiresAt > new Date() && p.providerCheckoutUrl
   );
-  if (existingPending) return toInstructions(existingPending, order);
+  if (existingPending) return toInstructions(existingPending, order, null, order.invoice?.invoiceNumber ?? null);
   for (const stale of order.payments.filter((p) => p.gateway === gateway && p.status === 'PENDING' && p.expiresAt && p.expiresAt <= new Date())) {
     await prisma.payment.update({ where: { id: stale.id }, data: { status: 'EXPIRED', failureReason: 'Checkout session expired.' } });
   }
@@ -154,7 +192,7 @@ export async function startPayment(
     });
     if (existingProvider) {
       const freshOrder = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
-      return toInstructions(existingProvider, freshOrder);
+      return toInstructions(existingProvider, freshOrder, null, order.invoice?.invoiceNumber ?? null);
     }
     const payment = await prisma.payment.create({
       data: {
@@ -186,7 +224,7 @@ export async function startPayment(
       entityId: order.id,
       metadata: { gateway: 'famgateway', providerOrderId: providerOrder.order_id, settlementAmount, settlementCurrency: 'INR' },
     });
-    return toInstructions(payment, order, ratesFetchedAt);
+    return toInstructions(payment, order, ratesFetchedAt, order.invoice?.invoiceNumber ?? null);
   }
 
   if (gateway === 'nowpayments') {
@@ -214,7 +252,7 @@ export async function startPayment(
     });
     if (existingProvider) {
       const freshOrder = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
-      return toInstructions(existingProvider, freshOrder);
+      return toInstructions(existingProvider, freshOrder, null, order.invoice?.invoiceNumber ?? null);
     }
     const payment = await prisma.payment.create({
       data: {
@@ -245,7 +283,7 @@ export async function startPayment(
       entityId: order.id,
       metadata: { gateway: 'nowpayments', invoiceId: providerOrderId, settlementAmount: Number(order.baseTotalUsd), settlementCurrency: 'USD' },
     });
-    return toInstructions(payment, order);
+    return toInstructions(payment, order, null, order.invoice?.invoiceNumber ?? null);
   }
 
   if (!paymentProviders.some((provider) => provider.code === gateway)) {
@@ -306,21 +344,40 @@ export async function reconcileFamPayments(orderId: string): Promise<{ checked: 
           data: { status: 'UNDERPAID', failureReason: 'Amount received is lower than the order amount.' },
         });
         await notify(payment.userId, {
-          title: 'Underpayment received',
+          title: 'Payment partially paid',
           body: `We received less than the expected amount for order ${order.orderNumber}. Our billing team will contact you.`,
           type: 'WARNING',
+          kind: 'PAYMENT_PENDING',
+          dedupeKey: `payment-underpaid:${payment.id}`,
           link: '/dashboard/transactions',
         });
       } else if (['failed', 'cancelled', 'canceled', 'expired'].includes(verification.status)) {
+        const nextStatus = verification.status === 'failed' ? 'FAILED' : verification.status === 'expired' ? 'EXPIRED' : 'CANCELLED';
         await prisma.payment.update({
           where: { id: payment.id },
           data: {
-            status: verification.status === 'failed' ? 'FAILED' : verification.status === 'expired' ? 'EXPIRED' : 'CANCELLED',
-            failureReason: `FamGateway status: ${verification.status}`,
+            status: nextStatus,
+            failureReason: `Payment status: ${verification.status}`,
           },
         });
+        await notify(payment.userId, {
+          title: nextStatus === 'EXPIRED' ? 'Payment expired' : 'Payment failed',
+          body: `The payment attempt for order ${order.orderNumber} is ${nextStatus.toLowerCase()}. You can start a new payment from your invoice.`,
+          type: 'ERROR',
+          kind: 'PAYMENT_FAILED',
+          dedupeKey: `payment-failed:${payment.id}:${nextStatus}`,
+          link: '/dashboard/invoices',
+        }).catch(() => null);
       } else if (payment.expiresAt && payment.expiresAt < new Date()) {
         await prisma.payment.update({ where: { id: payment.id }, data: { status: 'EXPIRED', failureReason: 'Checkout session expired.' } });
+        await notify(payment.userId, {
+          title: 'Payment expired',
+          body: `The payment session for order ${order.orderNumber} expired. Start a new payment from your invoice.`,
+          type: 'WARNING',
+          kind: 'PAYMENT_FAILED',
+          dedupeKey: `payment-failed:${payment.id}:EXPIRED`,
+          link: '/dashboard/invoices',
+        }).catch(() => null);
       }
     } catch (error) {
       await logApi({
@@ -413,10 +470,25 @@ export async function reconcilePendingPayments(): Promise<{ famOrdersChecked: nu
       }
     }
   }
+  const expiringCrypto = await prisma.payment.findMany({
+    where: { gateway: 'nowpayments', status: 'PENDING', expiresAt: { lt: new Date() } },
+    select: { id: true, userId: true, orderId: true },
+  });
   const expired = await prisma.payment.updateMany({
     where: { gateway: 'nowpayments', status: 'PENDING', expiresAt: { lt: new Date() } },
     data: { status: 'EXPIRED', failureReason: 'Crypto invoice expired before payment was confirmed.' },
   });
+  for (const row of expiringCrypto) {
+    const rowOrder = await prisma.order.findUnique({ where: { id: row.orderId }, select: { orderNumber: true } });
+    await notify(row.userId, {
+      title: 'Payment expired',
+      body: `The crypto payment for order ${rowOrder?.orderNumber ?? ''} expired before payment was confirmed. You can start a new attempt from your invoice.`,
+      type: 'WARNING',
+      kind: 'PAYMENT_FAILED',
+      dedupeKey: `payment-failed:${row.id}:EXPIRED`,
+      link: '/dashboard/invoices',
+    }).catch(() => null);
+  }
   return { famOrdersChecked: pendingFam.length, famSettled, cryptoChecked, cryptoSettled, expiredCrypto: expired.count };
 }
 

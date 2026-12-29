@@ -580,3 +580,26 @@ details > summary::-webkit-details-marker {
     display: none;
   }
 }
+
+/* Invoice payment section: smooth focus highlight after invoice creation. */
+.payment-highlight {
+  animation: payment-highlight 2.4s ease-out;
+}
+@keyframes payment-highlight {
+  0% {
+    box-shadow: 0 0 0 0 rgb(var(--brand) / 0.45);
+  }
+  35% {
+    box-shadow: 0 0 0 4px rgb(var(--brand) / 0.32), 0 18px 50px -20px rgb(var(--brand) / 0.45);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgb(var(--brand) / 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .payment-highlight {
+    animation: none;
+    outline: 2px solid rgb(var(--brand) / 0.55);
+    outline-offset: 2px;
+  }
+}

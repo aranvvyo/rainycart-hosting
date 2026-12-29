@@ -2,6 +2,7 @@ import 'server-only';
 import { prisma } from './prisma';
 import { resolveProductForPricing, type CatalogProduct } from './pricing';
 import { bumpCacheVersion, cacheRemember } from './redis';
+import { customerSafeCopy } from './soulixer-ops';
 
 const CATALOG_TTL_SECONDS = Number(process.env.CATALOG_CACHE_TTL_SECONDS) > 0 ? Number(process.env.CATALOG_CACHE_TTL_SECONDS) : 60;
 
@@ -25,12 +26,12 @@ export function toCatalogProduct(product: NonNullable<ProductRow>): CatalogProdu
   const specs = (product.specs ?? {}) as Record<string, string>;
   return {
     ...pricing,
-    description: product.description,
-    tagline: product.tagline,
-    features,
-    locations,
-    operatingSystems,
-    specs,
+    description: customerSafeCopy(product.description),
+    tagline: customerSafeCopy(product.tagline),
+    features: features.map(customerSafeCopy).filter(Boolean),
+    locations: locations.map(customerSafeCopy).filter(Boolean),
+    operatingSystems: operatingSystems.map(customerSafeCopy).filter(Boolean),
+    specs: Object.fromEntries(Object.entries(specs).map(([key, value]) => [key, customerSafeCopy(String(value))])),
     fulfillment: product.fulfillment,
     pterodactylReady:
       product.fulfillment !== 'PTERODACTYL' ||

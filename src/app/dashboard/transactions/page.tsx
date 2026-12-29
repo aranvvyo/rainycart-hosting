@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Transactions' };
 
 const WALLET_TX_LABELS: Record<string, string> = {
-  CREDIT: 'Wallet top-up', DEBIT: 'Wallet payment', REFUND: 'Refund', ADJUSTMENT: 'Adjustment', COMMISSION: 'Affiliate commission', RESELLER_DEPOSIT: 'Reseller deposit',
+  CREDIT: 'Wallet top-up', DEBIT: 'Wallet payment', REFUND: 'Refund', ADJUSTMENT: 'Adjustment', COMMISSION: 'Affiliate commission', RESELLER_DEPOSIT: 'Partner deposit',
 };
 
 export default async function TransactionsPage() {

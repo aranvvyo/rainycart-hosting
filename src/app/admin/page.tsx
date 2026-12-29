@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import { AlertTriangle, ArrowRight, ArrowUpRight, Boxes, CircleDollarSign, Clock, CreditCard, PackageX, Server, TrendingUp, Users, Wallet } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ArrowUpRight, Boxes, CheckCircle2, CircleDollarSign, Clock, CreditCard, FileText, LifeBuoy, PackageX, Server, TrendingUp, Users, Wallet } from 'lucide-react';
 import { RevenueChart } from '@/components/admin/revenue-chart';
 import { Stagger } from '@/components/motion';
 import { Badge, PageHeader, StatusBadge } from '@/components/ui';
@@ -22,7 +22,7 @@ export default async function AdminOverviewPage() {
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const sixMonthsAgo = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1));
 
-  const [revenueTotal, revenueMonth, revenueToday, failedPayments, walletTxCount, customers, activeServices, pendingOrders, failedProvisioning, pendingPayments, suspendedServices, breakdownRaw, chartPayments, recentActivity, activeServiceRows, openTickets] = await Promise.all([
+  const [revenueTotal, revenueMonth, revenueToday, failedPayments, walletTxCount, customers, activeServices, pendingOrders, failedProvisioning, pendingPayments, suspendedServices, breakdownRaw, chartPayments, recentActivity, activeServiceRows, openTickets, totalCustomers, bannedCustomers, totalOrders, pendingInvoices, successfulPayments] = await Promise.all([
     prisma.payment.aggregate({ where: { status: 'SUCCESS' }, _sum: { baseCurrencyAmount: true } }),
     prisma.payment.aggregate({ where: { status: 'SUCCESS', verifiedAt: { gte: monthStart } }, _sum: { baseCurrencyAmount: true } }),
     prisma.payment.aggregate({ where: { status: 'SUCCESS', verifiedAt: { gte: todayStart } }, _sum: { baseCurrencyAmount: true } }),
@@ -39,6 +39,11 @@ export default async function AdminOverviewPage() {
     prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 9, include: { user: { select: { name: true, role: { select: { name: true } } } } } }),
     prisma.hostingService.findMany({ where: { status: 'ACTIVE' }, select: { billingCycle: true, configuration: true, product: { select: { supplierCostUsd: true } } } }),
     prisma.supportTicket.count({ where: { status: { in: ['OPEN', 'PENDING'] } } }),
+    prisma.user.count({ where: { role: { key: 'CUSTOMER' } } }),
+    prisma.user.count({ where: { role: { key: 'CUSTOMER' }, status: 'BANNED' } }),
+    prisma.order.count(),
+    prisma.invoice.count({ where: { status: { in: ['OPEN', 'OVERDUE'] } } }),
+    prisma.payment.count({ where: { status: 'SUCCESS' } }),
   ]);
 
   const revenueTotalUsd = Number(revenueTotal._sum.baseCurrencyAmount ?? 0);
@@ -76,16 +81,22 @@ export default async function AdminOverviewPage() {
 
   const stats = [
     { label: 'Total revenue', value: formatMoney(revenueTotalUsd, 'USD'), sub: 'Verified payments, USD base value', icon: CircleDollarSign, tone: 'brand' as const, href: '/admin/transactions' },
-    { label: 'Revenue this month', value: formatMoney(revenueMonthUsd, 'USD'), sub: `Since ${formatDate(monthStart, { day: 'numeric', month: 'short' })}`, icon: TrendingUp, tone: 'brand' as const, href: '/admin/reports' },
     { label: "Today's revenue", value: formatMoney(revenueTodayUsd, 'USD'), sub: 'Verified payments since 00:00 UTC', icon: TrendingUp, tone: 'brand' as const, href: '/admin/transactions' },
-    { label: 'Failed payments', value: String(failedPayments), sub: 'Failed, underpaid or expired gateway payments', icon: CreditCard, tone: failedPayments > 0 ? ('danger' as const) : ('neutral' as const), href: '/admin/transactions' },
-    { label: 'Wallet transactions', value: String(walletTxCount), sub: 'Ledger movements across customer wallets', icon: Wallet, tone: 'neutral' as const, href: '/admin/wallets' },
-    { label: 'Total customers', value: String(customers), sub: 'Active customer accounts', icon: Users, tone: 'neutral' as const, href: '/admin/customers' },
-    { label: 'Active servers', value: String(activeServices), sub: 'VPS, RDP, dedicated and game servers', icon: Server, tone: 'info' as const, href: '/admin/orders' },
+    { label: 'Revenue this month', value: formatMoney(revenueMonthUsd, 'USD'), sub: `Since ${formatDate(monthStart, { day: 'numeric', month: 'short' })}`, icon: TrendingUp, tone: 'brand' as const, href: '/admin/reports' },
+    { label: 'Total customers', value: String(totalCustomers), sub: 'All customer accounts', icon: Users, tone: 'neutral' as const, href: '/admin/customers' },
+    { label: 'Active customers', value: String(customers), sub: 'Customer accounts in active status', icon: Users, tone: 'brand' as const, href: '/admin/customers' },
+    { label: 'Banned customers', value: String(bannedCustomers), sub: 'Accounts blocked from login, orders and services', icon: AlertTriangle, tone: bannedCustomers > 0 ? ('danger' as const) : ('neutral' as const), href: '/admin/customers' },
+    { label: 'Total orders', value: String(totalOrders), sub: 'All orders in every state', icon: Boxes, tone: 'neutral' as const, href: '/admin/orders' },
     { label: 'Pending orders', value: String(pendingOrders), sub: 'Awaiting payment', icon: Clock, tone: pendingOrders > 0 ? ('warning' as const) : ('neutral' as const), href: '/admin/orders?status=PENDING_PAYMENT' },
+    { label: 'Active services', value: String(activeServices), sub: 'VPS, RDP, dedicated and game services', icon: Server, tone: 'info' as const, href: '/admin/soulixer' },
+    { label: 'Pending invoices', value: String(pendingInvoices), sub: 'Open or overdue invoices', icon: FileText, tone: pendingInvoices > 0 ? ('warning' as const) : ('neutral' as const), href: '/admin/invoices' },
+    { label: 'Successful payments', value: String(successfulPayments), sub: 'Verified successful gateway or wallet payments', icon: CheckCircle2, tone: 'brand' as const, href: '/admin/transactions' },
+    { label: 'Failed payments', value: String(failedPayments), sub: 'Failed, underpaid or expired gateway payments', icon: CreditCard, tone: failedPayments > 0 ? ('danger' as const) : ('neutral' as const), href: '/admin/transactions' },
+    { label: 'Pending support tickets', value: String(openTickets), sub: 'Open or pending tickets awaiting staff', icon: LifeBuoy, tone: openTickets > 0 ? ('warning' as const) : ('neutral' as const), href: '/admin/tickets' },
+    { label: 'Wallet transactions', value: String(walletTxCount), sub: 'Ledger movements across customer wallets', icon: Wallet, tone: 'neutral' as const, href: '/admin/wallets' },
     { label: 'Pending payments', value: String(pendingPayments), sub: 'Gateway sessions not yet settled', icon: CreditCard, tone: pendingPayments > 0 ? ('warning' as const) : ('neutral' as const), href: '/admin/transactions?status=PENDING' },
     { label: 'Failed provisioning', value: String(failedProvisioning), sub: 'Orders needing a retry or manual setup', icon: PackageX, tone: failedProvisioning > 0 ? ('danger' as const) : ('neutral' as const), href: '/admin/orders?status=PROVISIONING_FAILED' },
-    { label: 'Suspended services', value: String(suspendedServices), sub: `${openTickets} open ticket${openTickets === 1 ? '' : 's'} awaiting staff`, icon: AlertTriangle, tone: suspendedServices > 0 ? ('danger' as const) : ('neutral' as const), href: '/admin/tickets' },
+    { label: 'Suspended services', value: String(suspendedServices), sub: 'Services suspended or expired', icon: AlertTriangle, tone: suspendedServices > 0 ? ('danger' as const) : ('neutral' as const), href: '/admin/orders' },
     { label: 'Supplier expenses / mo', value: formatMoney(roundMoney(supplierExpenseUsd), 'USD'), sub: 'Configured supplier costs for active services', icon: Boxes, tone: 'neutral' as const, href: '/admin/suppliers' },
     { label: 'Estimated monthly profit', value: formatMoney(estimatedProfitUsd, 'USD'), sub: `MRR ${formatMoney(roundMoney(mrrUsd), 'USD')} − supplier cost`, icon: Wallet, tone: estimatedProfitUsd >= 0 ? 'brand' as const : ('danger' as const), href: '/admin/reports' },
   ];

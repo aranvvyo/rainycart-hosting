@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { Logo, LogoMark } from '@/components/logo';
 import { CurrencySelector, ThemeToggle } from '@/components/nav-controls';
+import { NotificationBell } from '@/components/notification-bell';
 import { cn, initials } from '@/lib/utils';
 
 export interface ShellNavItem {
@@ -44,7 +45,7 @@ export interface ShellUser {
 
 function isActive(pathname: string, item: ShellNavItem): boolean {
   if (item.exact) return pathname === item.href;
-  if (item.href === '/dashboard' || item.href === '/admin' || item.href === '/reseller/dashboard') return pathname === item.href;
+  if (item.href === '/dashboard' || item.href === '/admin' || (item.href === '/reseller/dashboard' || item.href === '/partners/dashboard')) return pathname === item.href;
   return pathname === item.href || pathname.startsWith(`${item.href}/`);
 }
 
@@ -190,7 +191,7 @@ export function AppShell({
                 const active = isActive(pathname, item);
                 const Icon = item.icon;
                 const itemClass = cn(
-                  'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors duration-200 motion-safe:active:scale-[0.98]',
+                  'group relative flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors duration-200 motion-safe:active:scale-[0.98]',
                   collapsed && !mobile ? 'justify-center px-2' : '',
                   active ? 'text-brand-ink' : 'text-muted hover:bg-elevated hover:text-ink'
                 );
@@ -345,18 +346,7 @@ export function AppShell({
             <div className="flex items-center gap-2">
               <div className="hidden sm:block"><CurrencySelector compact /></div>
               <ThemeToggle />
-              <Link
-                href={notificationsHref}
-                aria-label={`Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ''}`}
-                className="relative inline-flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-card text-muted transition hover:border-brand/40 hover:text-ink"
-              >
-                <Bell className="h-[17px] w-[17px]" />
-                {unreadCount > 0 && (
-                  <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-bg bg-brand px-1 text-[9px] font-extrabold text-brand-ink">
-                    {unreadCount > 99 ? '99+' : unreadCount}
-                  </span>
-                )}
-              </Link>
+              <NotificationBell href={notificationsHref} initialUnread={unreadCount} />
             </div>
           </div>
         </header>

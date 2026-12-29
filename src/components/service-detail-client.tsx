@@ -225,7 +225,7 @@ export function ServiceDetailClient({ data }: { data: ServiceDetailData }) {
               <h2 className="flex items-center gap-2 font-display text-base font-bold text-ink"><Power className="h-4 w-4 text-brand" /> Server controls</h2>
               {data.hasClientKey ? (
                 <>
-                  <p className="mt-1.5 text-xs leading-relaxed text-muted">Power actions go to your Pterodactyl server through the Client API. {data.status === 'SUSPENDED' ? 'This server is suspended. Renew or contact support to restore control.' : ''}</p>
+                  <p className="mt-1.5 text-xs leading-relaxed text-muted">Power actions go to your game server through the provider connection. {data.status === 'SUSPENDED' ? 'This server is suspended. Renew or contact support to restore control.' : ''}</p>
                   <PowerControls serviceId={data.id} disabled={data.status === 'SUSPENDED'} />
                   <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
                     <ReinstallButton serviceId={data.id} />
@@ -234,7 +234,7 @@ export function ServiceDetailClient({ data }: { data: ServiceDetailData }) {
                 </>
               ) : (
                 <div className="mt-3 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-xs leading-relaxed text-warning">
-                  Power controls, console, live metrics and backups are disabled because this panel has no Client API key. An administrator can add one in Admin → Pterodactyl Panels. No simulated data is shown.
+                  Power controls, console, live metrics and backups are disabled because this panel has no Client API key. An administrator can finish connecting this service in the admin panel. No simulated data is shown.
                 </div>
               )}
             </div>
@@ -245,7 +245,7 @@ export function ServiceDetailClient({ data }: { data: ServiceDetailData }) {
               <h2 className="flex items-center gap-2 font-display text-base font-bold text-ink"><Zap className="h-4 w-4 text-brand" /> Service controls</h2>
               <p className="mt-2 text-xs leading-relaxed text-muted">
                 {data.isGame
-                  ? 'This game server is not connected to a Pterodactyl panel yet. Power controls, console and live metrics become available after provisioning completes.'
+                  ? 'This game server is not connected to a game panel yet. Power controls, console and live metrics become available after provisioning completes.'
                   : 'This service is managed by our infrastructure team. Live graphs, console access and power controls are not available through a provider API for this product.'}
               </p>
               <ul className="mt-3 space-y-2 text-xs text-muted">
@@ -264,7 +264,7 @@ export function ServiceDetailClient({ data }: { data: ServiceDetailData }) {
           <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="font-display text-lg font-bold tracking-tight text-ink">Live resource monitoring</h2>
-              <p className="mt-1 text-xs text-muted">Real values from the Pterodactyl Client API, refreshed every 5 seconds while this page is open. Nothing is generated locally.</p>
+              <p className="mt-1 text-xs text-muted">Real values from the game server provider, refreshed every 5 seconds while this page is open. Nothing is generated locally.</p>
             </div>
             {metrics && (
               <div className="flex items-center gap-2">
@@ -275,7 +275,7 @@ export function ServiceDetailClient({ data }: { data: ServiceDetailData }) {
           </div>
 
           {!data.hasClientKey ? (
-            <div className="card-base"><EmptyState icon={Activity} title="Monitoring needs a Client API key" description="Ask an administrator to add a Pterodactyl Client API key to this panel. The dashboard will never draw fake statistics in the meantime." /></div>
+            <div className="card-base"><EmptyState icon={Activity} title="Monitoring needs a Client API key" description="Ask an administrator to finish connecting this service. The dashboard will never draw fake statistics in the meantime." /></div>
           ) : metricsError && !metrics ? (
             <div className="card-base p-5 sm:p-6">
               <div className="flex items-start gap-3 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3.5 text-sm text-warning">
@@ -371,7 +371,7 @@ export function ServiceDetailClient({ data }: { data: ServiceDetailData }) {
                 </ChartCard>
               </div>
               <p className="mt-3 text-[11px] leading-relaxed text-muted">
-                Latest successful provider sample: {formatDateTime(metrics.sampledAt)}. Network rates are computed from consecutive provider samples. Memory and disk totals are bytes reported by Pterodactyl.
+                Latest successful provider sample: {formatDateTime(metrics.sampledAt)}. Network rates are computed from consecutive provider samples. Memory and disk totals are bytes reported by the game panel provider.
               </p>
             </>
           ) : null}
@@ -470,7 +470,7 @@ function CredentialsCard({ data }: { data: ServiceDetailData }) {
           <h2 className="flex items-center gap-2 font-display text-base font-bold text-ink"><KeyRound className="h-4 w-4 text-brand" /> Server credentials</h2>
           <p className="mt-1.5 text-xs leading-relaxed text-muted">
             {data.isGame && data.hasMapping
-              ? 'Game servers are managed from this dashboard. Pterodactyl panel passwords are generated securely and never stored or shown.'
+              ? 'Game servers are managed from this dashboard. Game panel passwords are generated securely and never stored or shown.'
               : data.hasCredentials
                 ? 'Credentials are encrypted at rest (AES-256-GCM). Reveal only when you are on a private screen.'
                 : 'No credentials have been stored yet. Our team adds them after the server is provisioned.'}
@@ -642,7 +642,7 @@ function ConsolePanel({ serviceId, disabled }: { serviceId: string; disabled: bo
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
         <div>
           <h2 className="flex items-center gap-2 font-display text-base font-bold text-ink"><Terminal className="h-4 w-4 text-brand" /> Live console</h2>
-          <p className="mt-0.5 text-xs text-muted">WebSocket stream from your Pterodactyl node. Session tokens are requested server-side after ownership checks.</p>
+          <p className="mt-0.5 text-xs text-muted">WebSocket stream from your game server. Session tokens are requested server-side after ownership checks.</p>
         </div>
         <div className="flex items-center gap-2">
           {connected ? (
@@ -724,7 +724,7 @@ function ActivityPanel({ serviceId }: { serviceId: string }) {
       <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
         <div>
           <h2 className="flex items-center gap-2 font-display text-base font-bold text-ink"><Clock className="h-4 w-4 text-brand" /> Activity log</h2>
-          <p className="mt-0.5 text-xs text-muted">Recent events reported by Pterodactyl.</p>
+          <p className="mt-0.5 text-xs text-muted">Recent events reported by the game server.</p>
         </div>
         <Button type="button" size="sm" variant="ghost" onClick={() => void load()} disabled={loading}><RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} /> Refresh</Button>
       </div>
@@ -812,7 +812,7 @@ function BackupsPanel({ serviceId }: { serviceId: string }) {
       <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
         <div>
           <h2 className="flex items-center gap-2 font-display text-base font-bold text-ink"><Database className="h-4 w-4 text-brand" /> Backups</h2>
-          <p className="mt-0.5 text-xs text-muted">Managed on your Pterodactyl server. Backup slots depend on your plan.</p>
+          <p className="mt-0.5 text-xs text-muted">Managed on your game server. Backup slots depend on your plan.</p>
         </div>
         <Button type="button" size="sm" onClick={() => void create()} disabled={busy !== null}>
           {busy === 'create' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Database className="h-3.5 w-3.5" />} Create backup
@@ -972,7 +972,7 @@ function FilesPanel({ serviceId }: { serviceId: string }) {
       <div className="flex flex-col gap-3 border-b border-line px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="flex items-center gap-2 font-display text-base font-bold text-ink"><FolderOpen className="h-4 w-4 text-brand" /> Server files</h2>
-          <p className="mt-0.5 text-xs text-muted">Read-only directory listing from your Pterodactyl server. Use your panel for uploads and edits.</p>
+          <p className="mt-0.5 text-xs text-muted">Read-only directory listing from your game server. Use your game panel for uploads and edits.</p>
         </div>
         <form
           className="flex items-center gap-2"
@@ -988,7 +988,7 @@ function FilesPanel({ serviceId }: { serviceId: string }) {
       <div className="p-4">
         {error && <div className="mb-3 flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-2.5 text-xs leading-relaxed text-warning"><AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" /><span>{error}</span></div>}
         {!files && !loading && !error && (
-          <EmptyState compact icon={FolderOpen} title="Browse your server directory" description="List the files in your server's root folder. File editing stays in the Pterodactyl panel to keep permissions and egg-specific rules intact." />
+          <EmptyState compact icon={FolderOpen} title="Browse your server directory" description="List the files in your server's root folder. File editing stays in the game panel to keep permissions and game-profile rules intact." />
         )}
         {loading && !files && <div className="space-y-2.5">{Array.from({ length: 4 }).map((_, index) => <Skeleton key={index} className="h-10" />)}</div>}
         {files && files.length === 0 && <EmptyState compact icon={FolderOpen} title="This folder is empty" description="Try another directory or reinstall the server to populate files." />}

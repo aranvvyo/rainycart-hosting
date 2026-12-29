@@ -6,21 +6,21 @@ import { AppShell, type ShellNavGroup, type ShellNavItem, type ShellUser } from 
 
 const nav: ShellNavGroup[] = [
   {
-    title: 'Reseller',
+    title: 'Partner',
     items: [
-      { href: '/reseller/dashboard', label: 'Dashboard', icon: LayoutDashboard, exact: true },
-      { href: '/reseller/docs', label: 'API Docs', icon: Code2 },
-      { href: '/reseller', label: 'Reseller Program', icon: Globe2 },
+      { href: '/partners/dashboard', label: 'Dashboard', icon: LayoutDashboard, exact: true },
+      { href: '/partners/docs', label: 'API Docs', icon: Code2 },
+      { href: '/partners', label: 'Partner Program', icon: Globe2 },
       { href: '/dashboard', label: 'Customer Dashboard', icon: Store },
     ],
   },
 ];
 
 const bottom: ShellNavItem[] = [
-  { href: '/reseller/dashboard', label: 'Dashboard', icon: LayoutDashboard, exact: true },
-  { href: '/reseller/docs', label: 'Docs', icon: Code2 },
+  { href: '/partners/dashboard', label: 'Dashboard', icon: LayoutDashboard, exact: true },
+  { href: '/partners/docs', label: 'Docs', icon: Code2 },
   { href: '/dashboard/services', label: 'Services', icon: Store },
-  { href: '/reseller', label: 'Program', icon: Globe2 },
+  { href: '/partners', label: 'Program', icon: Globe2 },
 ];
 
 export function ResellerShell({ user, unreadCount, children }: { user: ShellUser; unreadCount: number; children: ReactNode }) {
@@ -29,10 +29,10 @@ export function ResellerShell({ user, unreadCount, children }: { user: ShellUser
       nav={nav}
       user={user}
       unreadCount={unreadCount}
-      brandHref="/reseller/dashboard"
+      brandHref="/partners/dashboard"
       notificationsHref="/dashboard/notifications"
       bottomNav={bottom}
-      banner={<div className="flex items-center gap-1.5 text-xs font-semibold text-brand"><Boxes className="h-3.5 w-3.5" /> Reseller workspace · wholesale pricing applies to API orders paid from your reseller wallet</div>}
+      banner={<div className="flex items-center gap-1.5 text-xs font-semibold text-brand"><Boxes className="h-3.5 w-3.5" /> Partner workspace · wholesale pricing applies to API orders paid from your partner wallet</div>}
     >
       {children}
     </AppShell>

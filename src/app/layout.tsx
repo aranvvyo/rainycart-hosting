@@ -11,17 +11,17 @@ const display = Sora({ subsets: ['latin'], variable: '--font-display', display: 
 
 export const metadata: Metadata = {
   title: {
-    default: 'Swappy Hosting — Power Your World. Host Without Limits.',
+    default: 'Swappy Hosting — VPS, RDP & Game Server Hosting',
     template: '%s · Swappy Hosting',
   },
   description:
-    'Premium VPS, Windows RDP and Pterodactyl game server hosting. Automated provisioning, UPI and crypto payments, and five local currencies.',
+    'VPS, Windows RDP and game server hosting with clear pricing, UPI and crypto payments, and five local currencies.',
   applicationName: 'Swappy Hosting',
   icons: {
     icon: [{ url: '/icon.svg', type: 'image/svg+xml' }],
   },
   openGraph: {
-    title: 'Swappy Hosting — Power Your World. Host Without Limits.',
+    title: 'Swappy Hosting — VPS, RDP & Game Server Hosting',
     description: 'Premium VPS, RDP and game server hosting with automated provisioning.',
     type: 'website',
   },

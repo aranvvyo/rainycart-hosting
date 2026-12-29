@@ -9,6 +9,7 @@ import { BILLING_CYCLE_CODES, CURRENCY_CODES, type BillingCycleCode, type Curren
 import { getEffectiveRates } from '@/lib/currency';
 import { prisma } from '@/lib/prisma';
 import { getFamGatewayConfig, getNowPaymentsConfig, getTaxPercent } from '@/lib/settings';
+import { CUSTOMER_MAINTENANCE_MESSAGE, getPaymentMaintenance } from '@/lib/payments/maintenance';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
@@ -28,7 +29,7 @@ type SP = {
 
 export default async function CheckoutPage({ searchParams }: { searchParams: Promise<SP> }) {
   const params = await searchParams;
-  const [products, ratesResult, taxPercent, fam, nowpayments, viewer, tierConfig] = await Promise.all([
+  const [products, ratesResult, taxPercent, fam, nowpayments, viewer, tierConfig, maintenance] = await Promise.all([
     getCatalogProducts(),
     getEffectiveRates(),
     getTaxPercent(),
@@ -36,6 +37,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
     getNowPaymentsConfig(),
     getViewer(),
     getPricingTierConfig(),
+    getPaymentMaintenance(),
   ]);
   const [wallet, tierCtx] = await Promise.all([
     viewer ? prisma.wallet.findUnique({ where: { userId: viewer.id } }) : Promise.resolve(null),
@@ -52,9 +54,13 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   const initialCurrency = CURRENCY_CODES.includes(requestedCurrency) ? requestedCurrency : null;
 
   const gateways: CheckoutGateways = {
-    famgateway: fam.enabled && fam.configured,
-    nowpayments: nowpayments.enabled && nowpayments.configured,
+    famgateway: fam.enabled && fam.configured && !maintenance.famgateway.disabled,
+    nowpayments: nowpayments.enabled && nowpayments.configured && !maintenance.nowpayments.disabled,
     wallet: Boolean(viewer),
+    maintenance: {
+      famgateway: maintenance.famgateway.disabled ? CUSTOMER_MAINTENANCE_MESSAGE.famgateway : null,
+      nowpayments: maintenance.nowpayments.disabled ? CUSTOMER_MAINTENANCE_MESSAGE.nowpayments : null,
+    },
   };
   const viewerData: CheckoutViewer = {
     loggedIn: Boolean(viewer),

@@ -196,7 +196,7 @@ export async function quoteForCheckout(params: {
 export async function createOrder(params: CreateOrderParams) {
   const user = await prisma.user.findUnique({ where: { id: params.userId } });
   if (!user) throw new PricingError('Account not found.');
-  if (user.status !== 'ACTIVE') throw new PricingError('This account is suspended.');
+  if (user.status !== 'ACTIVE') throw new PricingError(user.status === 'BANNED' ? 'This account is banned and cannot place orders.' : 'This account is not active. Contact support for help.');
   if ((params.requireEmailVerified ?? true) && !user.emailVerifiedAt) {
     throw new PricingError('Verify your email address before placing an order.');
   }
@@ -231,7 +231,7 @@ export async function createOrder(params: CreateOrderParams) {
     }
     if (product.stock !== null && product.stock <= 0) throw new PricingError('This product is out of stock.');
     if (product.fulfillment === 'PTERODACTYL' && (!product.pterodactylPanelId || !product.eggId || product.pterodactylLocationId === null)) {
-      throw new PricingError('Ordering for this game product is not open yet. An administrator must connect a Pterodactyl panel, egg and location first.');
+      throw new PricingError('Ordering for this game product is not open yet. Please contact support.');
     }
     if (!ALL_BILLING_CYCLE_CODES.includes(params.billingCycle)) throw new PricingError('Invalid billing cycle.');
     if (!(params.currency in rate.rates)) throw new PricingError('Unsupported currency.');
@@ -381,6 +381,25 @@ export async function createOrder(params: CreateOrderParams) {
     metadata: { orderNumber: created.orderNumber, total: Number(created.total), currency: created.currency },
     ip: params.ip,
   });
+  const orderLink = created.invoice ? `/dashboard/invoices/${created.invoice.id}` : '/dashboard/orders';
+  await notify(user.id, {
+    title: 'Order created',
+    body: `Order ${created.orderNumber} for ${created.items[0]?.productName ?? 'your service'} was created. Complete payment to start provisioning.`,
+    type: 'INFO',
+    kind: 'ORDER_CREATED',
+    dedupeKey: `order-created:${created.id}`,
+    link: '/dashboard/orders',
+  }).catch(() => null);
+  if (created.invoice) {
+    await notify(user.id, {
+      title: 'Invoice created',
+      body: `Invoice ${created.invoice.invoiceNumber} for ${Number(created.invoice.total).toFixed(2)} ${created.invoice.currency} is ready. Open it to see payment instructions.`,
+      type: 'INFO',
+      kind: 'INVOICE_CREATED',
+      dedupeKey: `invoice-created:${created.invoice.id}`,
+      link: orderLink,
+    }).catch(() => null);
+  }
   if (!params.resellerId && user.email) {
     await enqueueEmail({
       to: user.email,
@@ -405,7 +424,7 @@ export async function createWalletTopupOrder(params: {
 }) {
   const user = await prisma.user.findUnique({ where: { id: params.userId } });
   if (!user) throw new PricingError('Account not found.');
-  if (user.status !== 'ACTIVE') throw new PricingError('This account is suspended.');
+  if (user.status !== 'ACTIVE') throw new PricingError(user.status === 'BANNED' ? 'This account is banned and cannot place orders.' : 'This account is not active. Contact support for help.');
   const amountUsd = Math.round(params.amountUsd * 100) / 100;
   if (!Number.isFinite(amountUsd) || amountUsd < 1 || amountUsd > 100000) throw new PricingError('Top-up amount must be between $1 and $100,000.');
   if (params.idempotencyKey) {
@@ -616,6 +635,8 @@ export async function settleOrder(
           title: 'Wallet topped up',
           body: `${amount.toFixed(2)} USD was added to your wallet for order ${order.orderNumber}.`,
           type: 'SUCCESS',
+          kind: 'WALLET_CREDITED',
+          dedupeKey: `wallet-credit:topup:${order.id}`,
           link: '/dashboard/wallet',
         },
         tx
@@ -680,9 +701,11 @@ export async function settleOrder(
     await notify(
       order.userId,
       {
-        title: 'Payment confirmed',
+        title: 'Payment received',
         body: `We received payment for order ${order.orderNumber}. Your service is now being provisioned.`,
         type: 'SUCCESS',
+        kind: 'PAYMENT_RECEIVED',
+        dedupeKey: `payment-received:${order.id}`,
         link: '/dashboard/services',
       },
       tx

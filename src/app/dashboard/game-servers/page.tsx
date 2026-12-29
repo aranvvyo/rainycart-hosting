@@ -29,7 +29,7 @@ export default async function GameServersPage() {
 
   return (
     <div>
-      <PageHeader title="Game Servers" description="Pterodactyl-powered Minecraft and game servers with a live console, power controls, real resource graphs, backups and startup settings. Servers are provisioned automatically after verified payment." actions={<ButtonLink href="/pricing?category=MINECRAFT" size="md"><PlusCircle className="h-4 w-4" /> Order game server</ButtonLink>} />
+      <PageHeader title="Game Servers" description="Managed Minecraft and game servers with a live console, power controls, real resource graphs, backups and startup settings. Servers are provisioned automatically after verified payment." actions={<ButtonLink href="/pricing?category=MINECRAFT" size="md"><PlusCircle className="h-4 w-4" /> Order game server</ButtonLink>} />
 
       <section className="mb-8">
         <h2 className="mb-3 font-display text-base font-bold text-ink">Your game servers ({services.length})</h2>
@@ -80,7 +80,7 @@ export default async function GameServersPage() {
       </section>
 
       <div className="rounded-2xl border border-line bg-card p-5 text-xs leading-relaxed text-muted shadow-soft">
-        <strong className="font-bold text-ink">How game hosting works:</strong> after payment is verified, our backend creates your server through the Pterodactyl Application API, assigns an allocation and saves the server ID. The console, power controls and resource graphs use the Client API and only appear when the panel is fully configured. No simulated server data is ever shown.
+        <strong className="font-bold text-ink">How game hosting works:</strong> after payment is verified, our backend creates your server through the game panel provider, assigns a network allocation and saves the server ID. The console, power controls and resource graphs only appear when the service connection is fully configured. No simulated server data is ever shown.
       </div>
     </div>
   );

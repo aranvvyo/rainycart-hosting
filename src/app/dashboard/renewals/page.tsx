@@ -38,7 +38,7 @@ export default async function RenewalsPage() {
     <div>
       <PageHeader
         title="Renewals"
-        description="See what renews next and pay instantly from your USD wallet. Renewing extends the due date by one billing cycle; suspended Pterodactyl servers are unsuspended automatically after payment."
+        description="See what renews next and pay instantly from your USD wallet. Renewing extends the due date by one billing cycle; suspended game servers are unsuspended automatically after payment."
         actions={<ButtonLink href="/dashboard/wallet" size="md" variant="secondary"><Wallet className="h-4 w-4" /> Add funds</ButtonLink>}
       />
 

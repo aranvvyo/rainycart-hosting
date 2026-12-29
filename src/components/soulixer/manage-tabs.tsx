@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Database, Download, Lock, Play, Plus, RefreshCw, RotateCcw, Save, ShieldAlert, Trash2 } from 'lucide-react';
 import { Badge, Button } from '@/components/ui';
 import { Card, ConfirmDialog, EmptyLine, ErrorAlert, Feedback, Labeled, LoadingBlock, formatBytes, soulixerCall, useLoad } from '@/components/soulixer/ui';
-import { NATIVE_SUBUSER_PERMISSIONS } from '@/lib/gs-validation';
+import { NATIVE_SUBUSER_PERMISSIONS } from '@/lib/soulixer-validation';
 
 function useRunner() {
   const [busy, setBusy] = useState<string | null>(null);

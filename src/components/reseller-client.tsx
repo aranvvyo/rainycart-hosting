@@ -22,10 +22,10 @@ export function ResellerApplyForm({ signedIn, emailVerified }: { signedIn: boole
     return (
       <div className="rounded-2xl border border-line bg-card p-5 sm:p-6">
         <h2 className="font-display text-base font-bold text-ink">Sign in to apply</h2>
-        <p className="mt-1.5 text-xs leading-relaxed text-muted">Reseller applications are linked to your Swappy account. Sign in or create a free account, verify your email, then submit your application here.</p>
+        <p className="mt-1.5 text-xs leading-relaxed text-muted">Partner applications are linked to your Swappy account. Sign in or create a free account, verify your email, then submit your application here.</p>
         <div className="mt-4 flex flex-wrap gap-2">
-          <Link href="/register?next=/reseller" className="inline-flex h-10 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-bold text-brand-ink transition hover:bg-brand-strong">Create account</Link>
-          <Link href="/login?next=/reseller" className="inline-flex h-10 items-center gap-2 rounded-xl border border-line bg-elevated/50 px-4 text-sm font-bold text-ink transition hover:border-brand/40"><LogIn className="h-4 w-4" /> Sign in</Link>
+          <Link href="/register?next=/partners" className="inline-flex h-10 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-bold text-brand-ink transition hover:bg-brand-strong">Create account</Link>
+          <Link href="/login?next=/partners" className="inline-flex h-10 items-center gap-2 rounded-xl border border-line bg-elevated/50 px-4 text-sm font-bold text-ink transition hover:border-brand/40"><LogIn className="h-4 w-4" /> Sign in</Link>
         </div>
       </div>
     );
@@ -35,7 +35,7 @@ export function ResellerApplyForm({ signedIn, emailVerified }: { signedIn: boole
     return (
       <div className="rounded-2xl border border-brand/30 bg-brand-soft/40 p-5 sm:p-6">
         <h2 className="flex items-center gap-2 font-display text-base font-bold text-ink"><CheckCircle2 className="h-5 w-5 text-brand" /> Application received</h2>
-        <p className="mt-2 text-sm leading-relaxed text-muted">Our team will review your reseller application and notify you when it is approved. You can track the status on this page.</p>
+        <p className="mt-2 text-sm leading-relaxed text-muted">Our team will review your partner application and notify you when it is approved. You can track the status on this page.</p>
         <Button type="button" size="md" variant="secondary" className="mt-4" onClick={() => router.refresh()}>Refresh status</Button>
       </div>
     );
@@ -45,7 +45,7 @@ export function ResellerApplyForm({ signedIn, emailVerified }: { signedIn: boole
     return (
       <div className="rounded-2xl border border-warning/30 bg-warning/10 p-5 text-sm text-warning sm:p-6">
         <h2 className="font-display text-base font-bold">Verify your email first</h2>
-        <p className="mt-1.5 text-xs leading-relaxed">Verify your email address from <Link href="/dashboard/profile" className="font-bold underline">Dashboard → Profile</Link>, then come back to apply. This keeps reseller accounts and payouts secure.</p>
+        <p className="mt-1.5 text-xs leading-relaxed">Verify your email address from <Link href="/dashboard/profile" className="font-bold underline">Dashboard → Profile</Link>, then come back to apply. This keeps partner accounts and payouts secure.</p>
       </div>
     );
   }
@@ -55,7 +55,7 @@ export function ResellerApplyForm({ signedIn, emailVerified }: { signedIn: boole
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch('/api/reseller/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ companyName: form.companyName, website: form.website || null, notes: form.notes || null }) });
+      const response = await fetch('/api/partners/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ companyName: form.companyName, website: form.website || null, notes: form.notes || null }) });
       const body = await response.json().catch(() => null);
       if (!response.ok || !body?.ok) throw new Error(body?.error || 'Could not submit the application.');
       setDone(true);
@@ -68,8 +68,8 @@ export function ResellerApplyForm({ signedIn, emailVerified }: { signedIn: boole
 
   return (
     <form onSubmit={(event) => void submit(event)} className="rounded-2xl border border-line bg-card p-5 shadow-soft sm:p-6">
-      <h2 className="font-display text-base font-bold text-ink">Apply to become a reseller</h2>
-      <p className="mt-1 text-xs leading-relaxed text-muted">Tell us about your brand. Approved resellers receive wholesale pricing, a reseller wallet, API keys and a dedicated dashboard.</p>
+      <h2 className="font-display text-base font-bold text-ink">Apply to become a partner</h2>
+      <p className="mt-1 text-xs leading-relaxed text-muted">Tell us about your brand. Approved partners receive wholesale pricing, a partner wallet, API keys and a dedicated dashboard.</p>
       <div className="mt-4 space-y-3">
         <div><label className="mb-1 block text-xs font-bold text-ink" htmlFor="r-company">Company or brand name *</label><input id="r-company" className="input-base" value={form.companyName} onChange={(event) => setForm({ ...form, companyName: event.target.value })} required minLength={2} maxLength={100} placeholder="Nova Hosting" /></div>
         <div><label className="mb-1 block text-xs font-bold text-ink" htmlFor="r-site">Website (optional)</label><input id="r-site" className="input-base" value={form.website} onChange={(event) => setForm({ ...form, website: event.target.value })} maxLength={200} placeholder="https://novahosting.example" /></div>
@@ -98,7 +98,7 @@ export function ResellerKeysManager({ keys }: { keys: ResellerKeyRow[] }) {
     setError(null);
     setNewKey(null);
     try {
-      const response = await fetch('/api/reseller/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: label.trim() }) });
+      const response = await fetch('/api/partners/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: label.trim() }) });
       const body = await response.json().catch(() => null);
       if (!response.ok || !body?.ok) throw new Error(body?.error || 'Could not create the API key.');
       setNewKey({ key: body.data.key, label: body.data.record.label });
@@ -116,7 +116,7 @@ export function ResellerKeysManager({ keys }: { keys: ResellerKeyRow[] }) {
     setBusy(key.id);
     setError(null);
     try {
-      const response = await fetch('/api/reseller/keys', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: key.id }) });
+      const response = await fetch('/api/partners/keys', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: key.id }) });
       const body = await response.json().catch(() => null);
       if (!response.ok || !body?.ok) throw new Error(body?.error || 'Could not revoke the key.');
       router.refresh();
@@ -145,7 +145,7 @@ export function ResellerKeysManager({ keys }: { keys: ResellerKeyRow[] }) {
       )}
       {error && <p className="mx-4 mt-4 rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs font-semibold text-danger sm:mx-6" role="alert">{error}</p>}
       <div className="mt-4 divide-y divide-line">
-        {keys.length === 0 && <div className="px-5 py-8 text-center text-sm text-muted sm:px-6">No active API keys yet. Create one above to start using the Reseller API.</div>}
+        {keys.length === 0 && <div className="px-5 py-8 text-center text-sm text-muted sm:px-6">No active API keys yet. Create one above to start using the Partner API.</div>}
         {keys.map((key) => (
           <div key={key.id} className="flex flex-wrap items-center gap-3 px-5 py-3.5 sm:px-6">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-elevated text-brand"><KeyRound className="h-4 w-4" /></span>
@@ -157,7 +157,7 @@ export function ResellerKeysManager({ keys }: { keys: ResellerKeyRow[] }) {
           </div>
         ))}
       </div>
-      <p className={cn('border-t border-line px-5 py-3 text-[11px] leading-relaxed text-muted sm:px-6')}>Revoked keys stop working immediately. Requests are limited per key to your reseller rate limit and logged for support and billing.</p>
+      <p className={cn('border-t border-line px-5 py-3 text-[11px] leading-relaxed text-muted sm:px-6')}>Revoked keys stop working immediately. Requests are limited per key to your partner rate limit and logged for support and billing.</p>
     </div>
   );
 }

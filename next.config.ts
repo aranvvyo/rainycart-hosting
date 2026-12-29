@@ -29,6 +29,13 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: '/(.*)', headers: securityHeaders }];
   },
+  async rewrites() {
+    return [
+      { source: '/partners', destination: '/reseller' },
+      { source: '/partners/:path*', destination: '/reseller/:path*' },
+      { source: '/api/v1/partners/:path*', destination: '/api/v1/reseller/:path*' },
+    ];
+  },
 };
 
 export default nextConfig;

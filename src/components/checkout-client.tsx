@@ -32,9 +32,12 @@ import {
   Ticket,
   Wallet,
   Zap,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { CategoryIcon } from '@/components/category-icon';
 import { useCurrency } from '@/components/providers';
+import { PAYMENT_DETAILS_ID, useInvoicePaymentExperience } from '@/components/use-invoice-payment';
 import { Badge, Button, Field, buttonClass } from '@/components/ui';
 import {
   BILLING_CYCLE_CODES,
@@ -64,6 +67,7 @@ export interface CheckoutGateways {
   famgateway: boolean;
   nowpayments: boolean;
   wallet: boolean;
+  maintenance?: { famgateway: string | null; nowpayments: string | null };
 }
 
 export interface CheckoutTierOption extends PricingTier {
@@ -75,6 +79,8 @@ interface PaymentInstructions {
   paymentId: string;
   orderId: string;
   orderNumber: string;
+  invoiceId: string | null;
+  invoiceNumber: string | null;
   gateway: string;
   status: string;
   currency: CurrencyCode;
@@ -87,6 +93,8 @@ interface PaymentInstructions {
   checkoutUrl: string | null;
   qrUrl: string | null;
   upiIntent: string | null;
+  paymentAddress: string | null;
+  network: string | null;
   expiresAt: string | null;
   orderStatus: string;
   alreadyPaid?: boolean;
@@ -438,13 +446,13 @@ export function CheckoutClient({
     instructions && ['FAILED', 'EXPIRED', 'CANCELLED', 'UNDERPAID', 'REFUNDED'].includes(instructions.status)
   );
 
-  // Poll while a provider payment is pending.
+  // Poll while a provider payment is pending. Never faster than every 30 seconds.
   useEffect(() => {
     if (step !== 'paying' || !instructions || paymentTerminal) return;
     if (['PAID', 'PROVISIONING', 'ACTIVE', 'SUSPENDED'].includes(instructions.orderStatus)) return;
     const interval = window.setInterval(() => {
       void checkPayment();
-    }, 4000);
+    }, 30000);
     return () => window.clearInterval(interval);
   }, [step, instructions, paymentTerminal, checkPayment]);
 
@@ -588,15 +596,15 @@ export function CheckoutClient({
               <p className="text-sm font-bold text-ink">
                 {product.fulfillment === 'PTERODACTYL'
                   ? product.pterodactylReady
-                    ? 'Automated Pterodactyl provisioning'
-                    : 'Pterodactyl setup pending'
+                    ? 'Automated game panel provisioning'
+                    : 'Setup pending'
                   : 'Provisioned carefully by our team'}
               </p>
               <p className="mt-0.5 text-xs leading-relaxed text-muted">
                 {product.fulfillment === 'PTERODACTYL'
                   ? product.pterodactylReady
                     ? 'After payment is verified, your panel user and server are created through the Application API. No manual setup needed.'
-                    : 'This game product opens for ordering after an administrator connects a Pterodactyl panel, egg and location.'
+                    : 'This game product opens for ordering after an administrator finishes connecting the game panel and location.'
                   : 'VPS, RDP, dedicated and custom services are set up by our engineers after payment. You will see live status and credentials in My Services.'}
               </p>
             </div>
@@ -621,6 +629,7 @@ export function CheckoutClient({
           {step === 'paying' && instructions ? (
             <PaymentPanel
               instructions={instructions}
+              productName={product.name}
               remainingLabel={remainingLabel}
               terminal={paymentTerminal}
               notice={paymentNotice}
@@ -677,7 +686,7 @@ export function CheckoutClient({
                 {!product.pterodactylReady && (
                   <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-3 text-xs leading-relaxed text-warning">
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>Ordering for this game product is not open yet. An administrator must connect a Pterodactyl panel, egg and location in the admin panel. You can still review pricing and configuration.</span>
+                    <span>Ordering for this game product is not open yet. An administrator must finish connecting the game panel and location. You can still review pricing and configuration.</span>
                   </div>
                 )}
               </div>
@@ -1001,7 +1010,7 @@ export function CheckoutClient({
                     <div className="flex items-start gap-2.5 rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-3 text-xs leading-relaxed text-warning">
                       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                       <span>
-                        No payment methods are enabled yet. An administrator must configure FamGateway or NOWPayments in the admin panel
+                        No payment methods are available right now. An administrator must configure the payment providers
                         {viewer.loggedIn ? ' (wallet payments also need a funded wallet).' : '. Sign in to use wallet balance.'}
                       </span>
                     </div>
@@ -1045,6 +1054,20 @@ export function CheckoutClient({
                           </button>
                         );
                       })}
+                    </div>
+                  )}
+                  {(gateways.maintenance?.famgateway || gateways.maintenance?.nowpayments) && (
+                    <div className="mt-2.5 space-y-2">
+                      {gateways.maintenance?.famgateway && (
+                        <p role="status" className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-2.5 text-xs leading-relaxed text-warning">
+                          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {gateways.maintenance.famgateway}
+                        </p>
+                      )}
+                      {gateways.maintenance?.nowpayments && (
+                        <p role="status" className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-2.5 text-xs leading-relaxed text-warning">
+                          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {gateways.maintenance.nowpayments}
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1199,6 +1222,7 @@ function Row({ label, value, accent = false }: { label: string; value: string; a
 
 function PaymentPanel({
   instructions,
+  productName,
   remainingLabel,
   terminal,
   notice,
@@ -1212,6 +1236,7 @@ function PaymentPanel({
   orderTotal,
 }: {
   instructions: PaymentInstructions;
+  productName: string;
   remainingLabel: string | null;
   terminal: boolean;
   notice: string | null;
@@ -1227,19 +1252,59 @@ function PaymentPanel({
   const isFam = instructions.gateway === 'famgateway';
   const isCrypto = instructions.gateway === 'nowpayments';
   const differentCurrency = displayCurrency !== instructions.settlementCurrency;
+  const { soundEnabled, setSoundEnabled, highlight, soundBlocked } = useInvoicePaymentExperience({ paymentId: instructions.paymentId, active: true });
+  const [copyField, setCopyField] = useState<'address' | 'amount' | null>(null);
+  const copyText = async (field: 'address' | 'amount', value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopyField(field);
+      window.setTimeout(() => setCopyField((current) => (current === field ? null : current)), 1800);
+    } catch {
+      /* clipboard may be unavailable; the value stays visible for manual copy */
+    }
+  };
+  const methodLabel = isFam ? 'UPI (INR)' : isCrypto ? 'Cryptocurrency (USD)' : 'Swappy Wallet';
   return (
-    <div className="card-base overflow-hidden">
+    <div id={PAYMENT_DETAILS_ID} className={cn('card-base scroll-mt-24 overflow-hidden', highlight && 'payment-highlight')}>
       <div className="border-b border-line p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="eyebrow mb-1.5"><span className="eyebrow-dot" /> Secure payment</div>
             <h2 className="font-display text-xl font-bold tracking-tight text-ink">Complete your payment</h2>
           </div>
-          <Badge variant="outline" className="font-mono">Order {instructions.orderNumber}</Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="outline" className="font-mono">Order {instructions.orderNumber}</Badge>
+            <button
+              type="button"
+              onClick={() => setSoundEnabled(!soundEnabled)}
+              aria-pressed={soundEnabled}
+              aria-label={soundEnabled ? 'Turn payment sound off' : 'Turn payment sound on'}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 text-[11px] font-bold text-muted transition hover:border-brand/40 hover:text-ink"
+            >
+              {soundEnabled ? <Volume2 className="h-3.5 w-3.5 text-brand" /> : <VolumeX className="h-3.5 w-3.5" />}
+              Sound {soundEnabled ? 'on' : 'off'}
+            </button>
+          </div>
         </div>
+        <div role="status" className="mt-4 flex items-start gap-2.5 rounded-xl border border-brand/30 bg-brand-soft/60 px-3.5 py-3 text-xs leading-relaxed text-ink">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
+          <span><strong className="font-bold">Invoice created.</strong> Your payment details are ready below. Follow the instructions to complete payment; the service activates only after the provider confirms it on our server.</span>
+        </div>
+        <dl className="mt-4 grid grid-cols-2 gap-3 rounded-xl border border-line bg-elevated/40 p-3.5 text-[11px] sm:grid-cols-3">
+          <div><dt className="font-bold uppercase tracking-wider text-muted">Invoice number</dt><dd className="mt-0.5 break-all font-mono font-bold text-ink">{instructions.invoiceNumber ?? 'Pending'}</dd></div>
+          <div><dt className="font-bold uppercase tracking-wider text-muted">Order reference</dt><dd className="mt-0.5 break-all font-mono font-bold text-ink">{instructions.orderNumber}</dd></div>
+          <div><dt className="font-bold uppercase tracking-wider text-muted">Product</dt><dd className="mt-0.5 font-bold text-ink">{productName}</dd></div>
+          <div><dt className="font-bold uppercase tracking-wider text-muted">Total</dt><dd className="mt-0.5 font-bold text-ink">{formatMoney(orderTotal, displayCurrency)} <span className="font-normal text-muted">({displayCurrency})</span></dd></div>
+          <div><dt className="font-bold uppercase tracking-wider text-muted">Method</dt><dd className="mt-0.5 font-bold text-ink">{methodLabel}</dd></div>
+          <div><dt className="font-bold uppercase tracking-wider text-muted">Status</dt><dd className="mt-0.5 font-bold text-ink">{PAYMENT_STATUS_LABELS[instructions.status] ?? instructions.status}</dd></div>
+          <div className="col-span-2 sm:col-span-3"><dt className="font-bold uppercase tracking-wider text-muted">Expiry</dt><dd className="mt-0.5 font-bold text-ink">{instructions.expiresAt ? `${formatDateTime(instructions.expiresAt)}${remainingLabel ? remainingLabel === '00:00' ? ' · expired' : ` · ${remainingLabel} remaining` : ''}` : 'No fixed expiry reported by the provider'}</dd></div>
+        </dl>
       </div>
 
       <div className="space-y-5 p-5 sm:p-6">
+        {soundBlocked && (
+          <p className="rounded-xl border border-line bg-elevated/40 px-3.5 py-2.5 text-[11px] text-muted">Your browser blocked the confirmation sound. The highlighted payment details below are ready.</p>
+        )}
         <div className="rounded-2xl border border-brand/30 bg-brand-soft/60 p-5 text-center">
           <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted">Amount to pay in {instructions.settlementCurrency}</p>
           <p className="mt-2 font-display text-4xl font-extrabold tracking-[-0.04em] text-ink sm:text-5xl">
@@ -1294,10 +1359,26 @@ function PaymentPanel({
                   </a>
                 )}
               </div>
+              {instructions.paymentAddress && (
+                <div className="rounded-xl border border-line bg-card p-3 text-xs">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-muted">UPI payment address (from provider)</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <code className="break-all font-mono text-xs font-bold text-ink">{instructions.paymentAddress}</code>
+                    <button type="button" onClick={() => void copyText('address', instructions.paymentAddress ?? '')} className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-[10px] font-bold text-muted transition hover:border-brand/40 hover:text-ink">
+                      {copyField === 'address' ? <Check className="h-3 w-3 text-brand" /> : <Copy className="h-3 w-3" />} {copyField === 'address' ? 'Copied' : 'Copy address'}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {instructions.network && <p className="text-[11px] text-muted">Network / currency: <strong className="text-ink">{instructions.network}</strong></p>}
               <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted">
                 <button type="button" onClick={onCopy} className="inline-flex items-center gap-1.5 font-semibold text-muted hover:text-ink">
                   {copied ? <Check className="h-3.5 w-3.5 text-brand" /> : <Copy className="h-3.5 w-3.5" />}
                   {copied ? 'Copied' : 'Copy order number'}
+                </button>
+                <button type="button" onClick={() => void copyText('amount', String(instructions.settlementAmount))} className="inline-flex items-center gap-1.5 font-semibold text-muted hover:text-ink">
+                  {copyField === 'amount' ? <Check className="h-3.5 w-3.5 text-brand" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copyField === 'amount' ? 'Copied' : 'Copy amount'}
                 </button>
                 {remainingLabel && (
                   <span className={cn('inline-flex items-center gap-1.5 font-semibold', remainingLabel === '00:00' ? 'text-danger' : 'text-muted')}>
@@ -1313,11 +1394,29 @@ function PaymentPanel({
           <div className="rounded-2xl border border-line bg-elevated/50 p-5">
             <div className="flex items-start gap-3">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand"><Bitcoin className="h-5 w-5" /></span>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <h3 className="text-sm font-bold text-ink">Finish on the NOWPayments invoice</h3>
                 <p className="mt-1 text-xs leading-relaxed text-muted">
-                  Choose a coin such as BTC, ETH, USDT or LTC on the hosted invoice and send the exact amount shown. We opened it in a new tab. Your server activates only after NOWPayments confirms the payment by signed webhook.
+                  Choose a coin such as BTC, ETH, USDT or LTC on the hosted invoice and send the exact amount shown. Your server activates only after NOWPayments confirms the payment by signed webhook. A coin network and deposit address are shown by the provider when available; this store never invents one.
                 </p>
+                {instructions.qrUrl && (
+                  <div className="mt-3 inline-block rounded-2xl border border-line bg-white p-3 shadow-soft">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={instructions.qrUrl} alt="Crypto payment QR code from the provider" width={180} height={180} className="h-[180px] w-[180px] rounded-lg object-contain" />
+                  </div>
+                )}
+                {instructions.paymentAddress && (
+                  <div className="mt-3 rounded-xl border border-line bg-card p-3 text-xs">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-muted">Payment address (from provider)</p>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <code className="break-all font-mono text-xs font-bold text-ink">{instructions.paymentAddress}</code>
+                      <button type="button" onClick={() => void copyText('address', instructions.paymentAddress ?? '')} className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-[10px] font-bold text-muted transition hover:border-brand/40 hover:text-ink">
+                        {copyField === 'address' ? <Check className="h-3 w-3 text-brand" /> : <Copy className="h-3 w-3" />} {copyField === 'address' ? 'Copied' : 'Copy address'}
+                      </button>
+                    </div>
+                    {instructions.network && <p className="mt-2 text-[11px] text-muted">Network: <strong className="text-ink">{instructions.network}</strong></p>}
+                  </div>
+                )}
                 {instructions.checkoutUrl && (
                   <a href={instructions.checkoutUrl} target="_blank" rel="noopener noreferrer" className={buttonClass('primary', 'md', 'mt-4')}>
                     <ExternalLink className="h-4 w-4" /> Open crypto checkout
@@ -1354,7 +1453,7 @@ function PaymentPanel({
             </span>
             <div className="text-xs leading-relaxed text-muted">
               <p className="font-bold text-ink">Waiting for verified payment</p>
-              <p className="mt-0.5">This page checks the order status every few seconds. A browser success redirect alone never activates a service.</p>
+              <p className="mt-0.5">This page checks the order status every 30 seconds. A browser success redirect alone never activates a service. Use the check button when you have paid.</p>
             </div>
           </div>
         )}

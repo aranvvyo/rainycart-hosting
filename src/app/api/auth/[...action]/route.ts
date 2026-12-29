@@ -34,6 +34,13 @@ const passwordSchema = z.string().min(PASSWORD_MIN_LENGTH).max(PASSWORD_MAX_LENG
 const purposeSchema = z.enum(['REGISTER', 'LOGIN', 'EMAIL_VERIFY']);
 const OTP_PURPOSES = ['REGISTER', 'EMAIL_VERIFY'] as const;
 
+/** Banned and suspended accounts cannot sign in or receive verification codes. */
+function blockedAccountMessage(status: string): string | null {
+  if (status === 'BANNED') return 'This account is banned. Contact support for help.';
+  if (status === 'SUSPENDED') return 'This account is suspended. Contact support for help.';
+  return null;
+}
+
 function appUrl(request: NextRequest): string {
   return (process.env.APP_URL || new URL(request.url).origin).replace(/\/+$/, '');
 }
@@ -181,7 +188,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         }
         const user = await prisma.user.findUnique({ where: { email: parsed.data.email }, include: { role: true } });
         if (!user) return fail('This code is no longer valid. Request a new code.', 400);
-        if (user.status === 'SUSPENDED') return fail('This account is suspended. Contact support for help.', 403);
+        const blocked = blockedAccountMessage(user.status);
+        if (blocked) return fail(blocked, 403);
 
         const now = new Date();
         if (purpose === 'EMAIL_VERIFY') {
@@ -219,7 +227,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           .safeParse(rawBody);
         if (!parsed.success) return fail('Enter a valid email address.', 422);
         const user = await prisma.user.findUnique({ where: { email: parsed.data.email }, include: { role: true } });
-        if (!user || user.status === 'SUSPENDED') {
+        if (!user || user.status === 'SUSPENDED' || user.status === 'BANNED') {
           // Same shape as the normal cooldown response to prevent account enumeration.
           return ok({ otpRequired: true, sent: false, expiresInSeconds: otpConfig().expirySeconds, cooldown: true, retryAfterSeconds: otpConfig().resendCooldownSeconds });
         }
@@ -263,9 +271,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           await recordLoginEvent({ userId: user?.id ?? null, email: parsed.data.email, actor: user?.role.isStaff ? 'ADMIN' : 'CUSTOMER', success: false, reason: parsed.data.staffOnly && user && valid ? 'not_staff' : 'invalid_credentials', ip, userAgent });
           return fail('Email or password is incorrect.', 401);
         }
-        if (user.status === 'SUSPENDED') {
-          await recordLoginEvent({ userId: user.id, email: user.email, actor: user.role.isStaff ? 'ADMIN' : 'CUSTOMER', success: false, reason: 'suspended', ip, userAgent });
-          return fail('This account is suspended. Contact support for help.', 403);
+        if (user.status === 'SUSPENDED' || user.status === 'BANNED') {
+          await recordLoginEvent({ userId: user.id, email: user.email, actor: user.role.isStaff ? 'ADMIN' : 'CUSTOMER', success: false, reason: user.status === 'BANNED' ? 'banned' : 'suspended', ip, userAgent });
+          return fail(blockedAccountMessage(user.status) ?? 'This account cannot sign in.', 403);
         }
         if (user.status === 'PENDING') return fail('Verify your email address before signing in.', 403);
         if (user.twoFactorEnabled) {
@@ -338,7 +346,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         if (!parsed.success) return fail('Enter a valid email address.', 422);
         const user = await prisma.user.findUnique({ where: { email: parsed.data.email } });
         let devResetUrl: string | undefined;
-        if (user && user.status !== 'SUSPENDED') {
+        if (user && user.status !== 'SUSPENDED' && user.status !== 'BANNED') {
           // A new reset link invalidates older unused reset links for this account.
           await prisma.verificationToken.updateMany({ where: { userId: user.id, type: 'RESET_PASSWORD', usedAt: null }, data: { usedAt: new Date() } });
           const token = await issueVerificationToken(user.id, 'RESET_PASSWORD', 60 * 60 * 1000);

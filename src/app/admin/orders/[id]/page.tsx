@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { ArrowLeft, CreditCard, FileText, User as UserIcon } from 'lucide-react';
-import { AdminOrderActions, AdminServicePanel } from '@/components/admin/admin-actions';
+import { AdminOrderActions, AdminOrderDescriptionForm, AdminServicePanel } from '@/components/admin/admin-actions';
 import { Badge, PageHeader, StatusBadge } from '@/components/ui';
 import { canViewSection, requireAdminPage } from '@/lib/admin';
 import { BILLING_CYCLES, ORDER_STATUS_LABELS, PAYMENT_STATUS_LABELS, type BillingCycleCode, type CurrencyCode } from '@/lib/constants';
@@ -54,6 +54,7 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
 
       <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
         <div className="space-y-6">
+          <AdminOrderDescriptionForm orderId={order.id} initialDescription={order.customerDescription ?? ''} />
           <section className="card-base overflow-hidden">
             <div className="border-b border-line px-5 py-4"><h2 className="font-display text-base font-bold text-ink">Order items</h2></div>
             <div className="divide-y divide-line">

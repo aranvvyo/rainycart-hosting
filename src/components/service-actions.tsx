@@ -92,12 +92,12 @@ export function ReinstallButton({ serviceId, className, onDone }: { serviceId: s
 
   const reinstall = async () => {
     if (busy) return;
-    if (!window.confirm('Reinstall this server? Pterodactyl will rerun the install script. Existing files may be overwritten or erased depending on the egg.')) return;
+    if (!window.confirm('Reinstall this server? The game panel will rerun the install script. Existing files may be overwritten or erased depending on the selected game profile.')) return;
     setBusy(true);
     setMessage(null);
     try {
       await postAction(serviceId, 'reinstall');
-      setMessage({ ok: true, text: 'Reinstall started on the panel.' });
+      setMessage({ ok: true, text: 'Reinstall started. The service status updates when the provider confirms.' });
       onDone?.();
       router.refresh();
     } catch (error) {
