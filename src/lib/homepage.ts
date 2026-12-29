@@ -51,8 +51,21 @@ function safeHref(value: unknown, fallback: string): string {
   return fallback;
 }
 
+const LEGACY_DEFAULTS: Partial<HomepageContent> = {
+  heroEyebrow: 'Pterodactyl game hosting, built into Swappy',
+  heroTitle: 'Power Your World.',
+  heroHighlight: 'Host Without Limits.',
+  seoTitle: 'Swappy Hosting — Power Your World. Host Without Limits.',
+};
+
 export function sanitizeHomepageContent(raw: unknown): HomepageContent {
-  const input = (raw && typeof raw === 'object' ? raw : {}) as Partial<HomepageContent>;
+  const input = (raw && typeof raw === 'object' ? { ...(raw as Partial<HomepageContent>) } : {}) as Partial<HomepageContent>;
+  // Rows saved with the old default copy fall back to the current defaults so the storefront reads consistently.
+  for (const key of Object.keys(LEGACY_DEFAULTS) as (keyof HomepageContent)[]) {
+    if (input[key] === LEGACY_DEFAULTS[key]) delete input[key];
+  }
+  if (typeof input.seoDescription === 'string' && input.seoDescription.includes('Pterodactyl')) delete input.seoDescription;
+  if (typeof input.heroDescription === 'string' && input.heroDescription.includes('Pterodactyl')) delete input.heroDescription;
   return {
     announcement: str(input.announcement, DEFAULT_HOMEPAGE.announcement, 200),
     announcementHref: input.announcementHref ? safeHref(input.announcementHref, '') : '',

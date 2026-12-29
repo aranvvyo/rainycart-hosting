@@ -58,7 +58,7 @@ export function FeaturedPlans({ products, inrRate = 0 }: { products: CatalogProd
               </p>
             )}
             <p className="mt-2 text-[11px] font-semibold text-muted">
-              Status: <span className={product.pterodactylReady || product.category !== 'GAME_SERVER' ? 'text-brand' : 'text-warning'}>{product.pterodactylReady || product.category !== 'GAME_SERVER' ? 'Available to order' : 'Setup pending'}</span>
+              Status: <span className={product.automatedReady || product.category !== 'GAME_SERVER' ? 'text-brand' : 'text-warning'}>{product.automatedReady || product.category !== 'GAME_SERVER' ? 'Available to order' : 'Setup pending'}</span>
             </p>
             <div className="mt-6 grid grid-cols-2 gap-2.5 text-xs">
               <Spec icon={<Cpu className="h-3.5 w-3.5" />} label={`${config?.cpuCores ?? 0} vCPU`} />

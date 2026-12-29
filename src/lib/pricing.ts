@@ -31,7 +31,7 @@ export interface CatalogProduct extends PricingProduct {
   operatingSystems: string[];
   specs: Record<string, string>;
   fulfillment: string;
-  pterodactylReady: boolean;
+  automatedReady: boolean;
   isFeatured: boolean;
   sortOrder: number;
   /** Pricing profile ids switched off for this product by an administrator. */

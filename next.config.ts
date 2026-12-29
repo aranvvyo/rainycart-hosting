@@ -29,12 +29,14 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: '/(.*)', headers: securityHeaders }];
   },
-  async rewrites() {
+  async redirects() {
     return [
-      { source: '/partners', destination: '/reseller' },
-      { source: '/partners/:path*', destination: '/reseller/:path*' },
-      { source: '/api/v1/partners/:path*', destination: '/api/v1/reseller/:path*' },
+      { source: '/reseller', destination: '/partners', permanent: false },
+      { source: '/reseller/:path*', destination: '/partners/:path*', permanent: false },
     ];
+  },
+  async rewrites() {
+    return [{ source: '/api/v1/partners/:path*', destination: '/api/v1/reseller/:path*' }];
   },
 };
 

@@ -254,7 +254,7 @@ export function CheckoutClient({
   }, [gateways, viewer.loggedIn]);
 
   const settlement = quote && method ? settlementFor(method, quote, rates) : null;
-  const canOrder = Boolean(product?.pterodactylReady && quote && !quoteResult.error);
+  const canOrder = Boolean(product?.automatedReady && quote && !quoteResult.error);
   const walletInsufficient = Boolean(method === 'wallet' && quote && viewer.walletBalanceUsd + 0.005 < quote.baseTotalUsd);
 
   const selectProduct = (slug: string) => {
@@ -594,15 +594,15 @@ export function CheckoutClient({
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand"><ShieldCheck className="h-4.5 w-4.5" /></span>
             <div>
               <p className="text-sm font-bold text-ink">
-                {product.fulfillment === 'PTERODACTYL'
-                  ? product.pterodactylReady
+                {product.fulfillment === 'AUTOMATED'
+                  ? product.automatedReady
                     ? 'Automated game panel provisioning'
                     : 'Setup pending'
                   : 'Provisioned carefully by our team'}
               </p>
               <p className="mt-0.5 text-xs leading-relaxed text-muted">
-                {product.fulfillment === 'PTERODACTYL'
-                  ? product.pterodactylReady
+                {product.fulfillment === 'AUTOMATED'
+                  ? product.automatedReady
                     ? 'After payment is verified, your panel user and server are created through the Application API. No manual setup needed.'
                     : 'This game product opens for ordering after an administrator finishes connecting the game panel and location.'
                   : 'VPS, RDP, dedicated and custom services are set up by our engineers after payment. You will see live status and credentials in My Services.'}
@@ -683,7 +683,7 @@ export function CheckoutClient({
                     <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
                   </div>
                 </div>
-                {!product.pterodactylReady && (
+                {!product.automatedReady && (
                   <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-3 text-xs leading-relaxed text-warning">
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                     <span>Ordering for this game product is not open yet. An administrator must finish connecting the game panel and location. You can still review pricing and configuration.</span>

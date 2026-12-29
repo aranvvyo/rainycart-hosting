@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { ArrowRight, BarChart3, Boxes, Code2, Globe2, KeyRound, LifeBuoy, Server, Wallet } from 'lucide-react';
-import { ResellerKeysManager, type ResellerKeyRow } from '@/components/reseller-client';
+import { PartnerKeysManager, type PartnerKeyRow } from '@/components/partner-client';
 import { Badge, ButtonLink, EmptyState, PageHeader, StatusBadge } from '@/components/ui';
 import { getViewer } from '@/lib/auth';
 import { ORDER_STATUS_LABELS, type CurrencyCode } from '@/lib/constants';
@@ -12,7 +12,7 @@ import { prisma } from '@/lib/prisma';
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Partner Dashboard' };
 
-export default async function ResellerDashboardPage() {
+export default async function PartnerDashboardPage() {
   const viewer = await getViewer();
   if (!viewer) redirect('/login?next=/partners/dashboard');
   const partner = await prisma.reseller.findUnique({
@@ -34,7 +34,7 @@ export default async function ResellerDashboardPage() {
   ]);
   const discount = Number(partner.wholesaleDiscountPercent);
   const factor = 1 - discount / 100;
-  const keys: ResellerKeyRow[] = partner.apiKeys.map((key) => ({ id: key.id, label: key.label, keyPrefix: key.keyPrefix, createdAt: key.createdAt.toISOString(), lastUsedAt: key.lastUsedAt?.toISOString() ?? null, requestCount: key.requestCount }));
+  const keys: PartnerKeyRow[] = partner.apiKeys.map((key) => ({ id: key.id, label: key.label, keyPrefix: key.keyPrefix, createdAt: key.createdAt.toISOString(), lastUsedAt: key.lastUsedAt?.toISOString() ?? null, requestCount: key.requestCount }));
   const apiRequests = Number(usage._sum?.count ?? 0);
   const apiBase = `${(process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '')}/api/v1/partners`;
 
@@ -59,7 +59,7 @@ export default async function ResellerDashboardPage() {
       </div>
 
       <div className="space-y-6">
-        <ResellerKeysManager keys={keys} />
+        <PartnerKeysManager keys={keys} />
 
         <div className="rounded-2xl border border-line bg-card px-4 py-3.5 text-xs leading-relaxed text-muted shadow-soft">
           <strong className="text-ink">API base URL:</strong> <code className="break-all font-mono text-[11px] text-brand">{apiBase}</code> · authenticate with <code className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-ink">X-API-Key</code>. Start with <code className="font-mono text-[11px] text-ink">GET /products</code>, then <code className="font-mono text-[11px] text-ink">POST /orders</code>. Full examples are in the <Link href="/partners/docs" className="font-bold text-brand hover:underline">API documentation</Link>.

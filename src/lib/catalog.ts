@@ -32,8 +32,9 @@ export function toCatalogProduct(product: NonNullable<ProductRow>): CatalogProdu
     locations: locations.map(customerSafeCopy).filter(Boolean),
     operatingSystems: operatingSystems.map(customerSafeCopy).filter(Boolean),
     specs: Object.fromEntries(Object.entries(specs).map(([key, value]) => [key, customerSafeCopy(String(value))])),
-    fulfillment: product.fulfillment,
-    pterodactylReady:
+    fulfillment: product.fulfillment === 'PTERODACTYL' ? 'AUTOMATED' : product.fulfillment,
+    addons: pricing.addons.map((addon) => ({ ...addon, name: customerSafeCopy(addon.name), description: addon.description ? customerSafeCopy(addon.description) : null })),
+    automatedReady:
       product.fulfillment !== 'PTERODACTYL' ||
       Boolean(product.pterodactylPanelId && product.eggId && product.pterodactylLocationId !== null),
     isFeatured: product.isFeatured,

@@ -24,7 +24,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ slu
   const discount = Number(reseller.wholesaleDiscountPercent);
   const factor = 1 - discount / 100;
   const needsConfig = product.configurations.length === 0;
-  const pterodactylReady = product.fulfillment !== 'PTERODACTYL' || Boolean(product.pterodactylPanelId && product.pterodactylLocationId && product.pterodactylNestId && product.eggId);
+  const automatedReady = product.fulfillment !== 'PTERODACTYL' || Boolean(product.pterodactylPanelId && product.pterodactylLocationId && product.pterodactylNestId && product.eggId);
   const supplierReady = product.fulfillment !== 'SUPPLIER';
   const data = {
     reseller: { wholesaleDiscountPercent: discount, walletBalanceUsd: Number(reseller.walletBalanceUsd), rateLimitPerMinute: reseller.rateLimitPerMinute },
@@ -36,8 +36,8 @@ export async function GET(request: NextRequest, context: { params: Promise<{ slu
       tagline: product.tagline,
       description: product.description,
       fulfillment: product.fulfillment,
-      available: !needsConfig && pterodactylReady && supplierReady,
-      unavailableReason: needsConfig ? 'No resource configurations exist for this product.' : !pterodactylReady ? 'Pterodactyl panel mapping is incomplete.' : !supplierReady ? 'Supplier fulfilment is not automated.' : null,
+      available: !needsConfig && automatedReady && supplierReady,
+      unavailableReason: needsConfig ? 'No resource configurations exist for this product.' : !automatedReady ? 'Game server setup is not complete yet.' : !supplierReady ? 'Automated fulfilment is not configured for this product.' : null,
       supportedCycles: product.supportedCycles,
       billingDiscounts: product.billingDiscounts,
       locations: Array.isArray(product.locations) ? product.locations : [],

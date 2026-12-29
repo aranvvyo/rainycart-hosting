@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
     });
     return rows.map((product) => {
       const needsConfig = product.configurations.length === 0;
-      const pterodactylReady = product.fulfillment !== 'PTERODACTYL' || Boolean(product.pterodactylPanelId && product.pterodactylLocationId && product.pterodactylNestId && product.eggId);
+      const automatedReady = product.fulfillment !== 'PTERODACTYL' || Boolean(product.pterodactylPanelId && product.pterodactylLocationId && product.pterodactylNestId && product.eggId);
       const supplierReady = product.fulfillment !== 'SUPPLIER';
       return {
         id: product.id,
@@ -33,8 +33,8 @@ export async function GET(request: NextRequest) {
         category: product.category,
         tagline: product.tagline,
         fulfillment: product.fulfillment,
-        available: !needsConfig && pterodactylReady && supplierReady,
-        unavailableReason: needsConfig ? 'No resource configurations exist for this product.' : !pterodactylReady ? 'Pterodactyl panel mapping is incomplete.' : !supplierReady ? 'Supplier fulfilment is not automated.' : null,
+        available: !needsConfig && automatedReady && supplierReady,
+        unavailableReason: needsConfig ? 'No resource configurations exist for this product.' : !automatedReady ? 'Game server setup is not complete yet.' : !supplierReady ? 'Automated fulfilment is not configured for this product.' : null,
         locations: Array.isArray(product.locations) ? product.locations : [],
         operatingSystems: Array.isArray(product.operatingSystems) ? product.operatingSystems : [],
         configurations: product.configurations.map((config) => {

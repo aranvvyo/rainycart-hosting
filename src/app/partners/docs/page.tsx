@@ -24,7 +24,7 @@ function Endpoint({ method, path, description }: { method: string; path: string;
   );
 }
 
-export default function ResellerDocsPage() {
+export default function PartnerDocsPage() {
   return (
     <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
       <Link href="/partners" className="mb-6 inline-flex items-center gap-1.5 text-sm font-semibold text-muted transition hover:text-ink"><ArrowLeft className="h-4 w-4" /> Partner program</Link>
@@ -152,7 +152,7 @@ export default function ResellerDocsPage() {
       "baseTotalUsd": 5.12,
       "customerEmail": "player@example.com",
       "items": [ { "productName": "Minecraft Java", "billingCycle": "MONTHLY", "priceUsd": 5.12 } ],
-      "services": [ { "id": "clx...", "name": "Minecraft Java", "status": "PENDING", "pterodactylServer": false } ]
+      "services": [ { "id": "clx...", "name": "Minecraft Java", "status": "PENDING", "automatedServer": false } ]
     }
   }
 }`}</Code>
@@ -194,7 +194,7 @@ export default function ResellerDocsPage() {
       <section className="mt-10 space-y-4">
         <h2 className="flex items-center gap-2 font-display text-xl font-bold tracking-tight text-ink"><KeyRound className="h-5 w-5 text-brand" /> Node.js example</h2>
         <Code title="create-order.mjs">{`const BASE = process.env.SWAPPY_API_URL; // https://your-domain.example/api/v1/partners
-const KEY = process.env.SWAPPY_RESELLER_KEY;
+const KEY = process.env.PARTNER_API_KEY;
 
 async function api(path, options = {}) {
   const response = await fetch(BASE + path, {

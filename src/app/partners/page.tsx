@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { ArrowRight, BadgeCheck, BarChart3, CheckCircle2, Code2, Globe2, ShieldCheck, Wallet } from 'lucide-react';
-import { ResellerApplyForm } from '@/components/reseller-client';
+import { PartnerApplyForm } from '@/components/partner-client';
 import { Badge, ButtonLink, StatusBadge } from '@/components/ui';
 import { getViewer } from '@/lib/auth';
 import { formatMoney } from '@/lib/format';
@@ -17,7 +17,7 @@ const BENEFITS = [
   { icon: ShieldCheck, title: 'Safe by design', text: 'Master supplier and panel keys never leave our servers. Partner keys only reach your own orders and services, with per-key rate limits.' },
 ];
 
-export default async function ResellerPage() {
+export default async function PartnerPage() {
   const viewer = await getViewer();
   const partner = viewer ? await prisma.reseller.findUnique({ where: { userId: viewer.id }, include: { apiKeys: { where: { isActive: true }, select: { id: true } } } }) : null;
 
@@ -82,7 +82,7 @@ export default async function ResellerPage() {
               )}
             </div>
           ) : (
-            <ResellerApplyForm signedIn={Boolean(viewer)} emailVerified={Boolean(viewer?.emailVerifiedAt)} />
+            <PartnerApplyForm signedIn={Boolean(viewer)} emailVerified={Boolean(viewer?.emailVerifiedAt)} />
           )}
 
           <div className="mt-4 rounded-2xl border border-line bg-card p-5 text-xs leading-relaxed text-muted shadow-soft">

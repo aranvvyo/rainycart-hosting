@@ -23,7 +23,7 @@ const bottom: ShellNavItem[] = [
   { href: '/partners', label: 'Program', icon: Globe2 },
 ];
 
-export function ResellerShell({ user, unreadCount, children }: { user: ShellUser; unreadCount: number; children: ReactNode }) {
+export function PartnerShell({ user, unreadCount, children }: { user: ShellUser; unreadCount: number; children: ReactNode }) {
   return (
     <AppShell
       nav={nav}

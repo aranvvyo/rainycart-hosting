@@ -153,7 +153,7 @@ function PricingCard({
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="font-display text-lg font-bold tracking-tight text-ink">{product.name}</h3>
               {product.isFeatured && <Badge variant="success">Popular</Badge>}
-              {!product.pterodactylReady && <Badge variant="warning">Setup pending</Badge>}
+              {!product.automatedReady && <Badge variant="warning">Setup pending</Badge>}
             </div>
             <p className="mt-1 text-sm leading-relaxed text-muted">{product.tagline}</p>
           </div>
@@ -303,8 +303,8 @@ function PricingCard({
             <p className="text-[11px] font-semibold text-brand">You save {formatMoney(quote.value.discount, currency)}</p>
           )}
         </div>
-        <Link href={`/checkout?${params.toString()}`} className={buttonClass(product.pterodactylReady ? 'primary' : 'secondary', 'md', 'shrink-0')}>
-          {product.pterodactylReady ? 'Configure & buy' : 'Preview checkout'}
+        <Link href={`/checkout?${params.toString()}`} className={buttonClass(product.automatedReady ? 'primary' : 'secondary', 'md', 'shrink-0')}>
+          {product.automatedReady ? 'Configure & buy' : 'Preview checkout'}
           <ArrowRight className="h-4 w-4" />
         </Link>
       </div>

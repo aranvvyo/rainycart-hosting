@@ -11,7 +11,7 @@ export function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const hasSession = Boolean(request.cookies.get('rc_session')?.value);
 
-  if (!hasSession && pathname.startsWith('/admin') === false && pathname.startsWith('/dashboard') === false && pathname.startsWith('/reseller/dashboard') === false) {
+  if (!hasSession && pathname.startsWith('/admin') === false && pathname.startsWith('/dashboard') === false && pathname.startsWith('/reseller/dashboard') === false && pathname.startsWith('/partners/dashboard') === false) {
     const requestHeaders = new Headers(request.headers);
     requestHeaders.set('x-request-id', requestId);
     const response = NextResponse.next({ request: { headers: requestHeaders } });
@@ -26,7 +26,7 @@ export function middleware(request: NextRequest) {
     response.headers.set('x-request-id', requestId);
     return response;
   }
-  if (pathname.startsWith('/admin') || pathname.startsWith('/dashboard') || pathname.startsWith('/reseller/dashboard')) {
+  if (pathname.startsWith('/admin') || pathname.startsWith('/dashboard') || pathname.startsWith('/reseller/dashboard') || pathname.startsWith('/partners/dashboard')) {
     const url = request.nextUrl.clone();
     url.pathname = pathname.startsWith('/admin') ? '/staff-login' : '/login';
     url.search = '';

@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 
 /* ------------------------------- Apply form ------------------------------- */
 
-export function ResellerApplyForm({ signedIn, emailVerified }: { signedIn: boolean; emailVerified: boolean }) {
+export function PartnerApplyForm({ signedIn, emailVerified }: { signedIn: boolean; emailVerified: boolean }) {
   const router = useRouter();
   const [form, setForm] = useState({ companyName: '', website: '', notes: '' });
   const [busy, setBusy] = useState(false);
@@ -83,9 +83,9 @@ export function ResellerApplyForm({ signedIn, emailVerified }: { signedIn: boole
 
 /* ------------------------------ Keys manager ------------------------------ */
 
-export interface ResellerKeyRow { id: string; label: string; keyPrefix: string; createdAt: string; lastUsedAt: string | null; requestCount: number }
+export interface PartnerKeyRow { id: string; label: string; keyPrefix: string; createdAt: string; lastUsedAt: string | null; requestCount: number }
 
-export function ResellerKeysManager({ keys }: { keys: ResellerKeyRow[] }) {
+export function PartnerKeysManager({ keys }: { keys: PartnerKeyRow[] }) {
   const router = useRouter();
   const [label, setLabel] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -111,7 +111,7 @@ export function ResellerKeysManager({ keys }: { keys: ResellerKeyRow[] }) {
     }
   };
 
-  const revoke = async (key: ResellerKeyRow) => {
+  const revoke = async (key: PartnerKeyRow) => {
     if (!window.confirm(`Revoke API key "${key.label}"? Any integration using it will stop working immediately.`)) return;
     setBusy(key.id);
     setError(null);

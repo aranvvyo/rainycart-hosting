@@ -1066,7 +1066,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ p
       const parsed = z.object({ status: z.enum(['PENDING', 'ACTIVE', 'SUSPENDED', 'REJECTED']).optional(), wholesaleDiscountPercent: z.number().min(0).max(90).optional(), customMarginPercent: z.number().min(0).max(500).optional().nullable(), monthlyOrderLimit: z.number().int().min(1).max(1_000_000).optional(), rateLimitPerMinute: z.number().int().min(5).max(10_000).optional() }).safeParse(body);
       if (!parsed.success) return fail('Check the reseller values.', 422);
       const reseller = await prisma.reseller.update({ where: { id }, data: { ...(parsed.data.status ? { status: parsed.data.status, ...(parsed.data.status === 'ACTIVE' ? { approvedAt: new Date() } : {}) } : {}), ...(parsed.data.wholesaleDiscountPercent !== undefined ? { wholesaleDiscountPercent: parsed.data.wholesaleDiscountPercent } : {}), ...(parsed.data.customMarginPercent !== undefined ? { customMarginPercent: parsed.data.customMarginPercent } : {}), ...(parsed.data.monthlyOrderLimit !== undefined ? { monthlyOrderLimit: parsed.data.monthlyOrderLimit } : {}), ...(parsed.data.rateLimitPerMinute !== undefined ? { rateLimitPerMinute: parsed.data.rateLimitPerMinute } : {}) } });
-      if (parsed.data.status) await notify(reseller.userId, { title: `Reseller account ${parsed.data.status.toLowerCase()}`, body: parsed.data.status === 'ACTIVE' ? 'Your reseller account is approved. Create API keys and start provisioning in the reseller dashboard.' : `Your reseller account status is now ${parsed.data.status.toLowerCase()}.`, type: parsed.data.status === 'ACTIVE' ? 'SUCCESS' : 'WARNING', link: '/reseller/dashboard' });
+      if (parsed.data.status) await notify(reseller.userId, { title: `Partner account ${parsed.data.status.toLowerCase()}`, body: parsed.data.status === 'ACTIVE' ? 'Your partner account is approved. Create API keys and start provisioning in the partner dashboard.' : `Your partner account status is now ${parsed.data.status.toLowerCase()}.`, type: parsed.data.status === 'ACTIVE' ? 'SUCCESS' : 'WARNING', link: '/partners/dashboard' });
       await audit({ userId: user.id, action: 'reseller.updated', entity: 'Reseller', entityId: id, metadata: parsed.data, ip });
       return ok(reseller);
     }
@@ -1097,7 +1097,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ p
         else throw error;
       }
       if (result === null) return fail('This debit would make the reseller wallet negative.', 409);
-      await notify(reseller.userId, { title: 'Reseller wallet adjusted', body: `An administrator ${amount > 0 ? 'credited' : 'debited'} $${Math.abs(amount).toFixed(2)}: ${parsed.data.description}`, type: amount > 0 ? 'SUCCESS' : 'WARNING', link: '/reseller/dashboard' });
+      await notify(reseller.userId, { title: 'Partner wallet adjusted', body: `An administrator ${amount > 0 ? 'credited' : 'debited'} $${Math.abs(amount).toFixed(2)}: ${parsed.data.description}`, type: amount > 0 ? 'SUCCESS' : 'WARNING', link: '/partners/dashboard' });
       await audit({ userId: user.id, action: 'reseller.wallet_adjusted', entity: 'Reseller', entityId: id, metadata: { amountUsd: amount }, ip });
       return ok({ walletBalanceUsd: Number(result) / 100, walletBalanceMinor: result.toString() });
     }

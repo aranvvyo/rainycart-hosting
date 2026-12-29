@@ -92,7 +92,7 @@ export default async function ProductsPage() {
                             <div className="flex flex-wrap items-center gap-2">
                               <h3 className="font-display text-xl font-bold tracking-tight text-ink">{product.name}</h3>
                               {product.isFeatured && <Badge variant="success">Popular</Badge>}
-                              {!product.pterodactylReady && <Badge variant="warning">Setup pending</Badge>}
+                              {!product.automatedReady && <Badge variant="warning">Setup pending</Badge>}
                             </div>
                             <p className="mt-2 text-sm leading-relaxed text-muted">{product.tagline}</p>
                           </div>

@@ -30,11 +30,11 @@ export default async function ApiAccessPage() {
             </div>
             <div className="mt-5 flex flex-wrap gap-2">
               {reseller?.status === 'ACTIVE' ? (
-                <ButtonLink href="/reseller/dashboard" size="md">Open reseller dashboard <ArrowRight className="h-4 w-4" /></ButtonLink>
+                <ButtonLink href="/partners/dashboard" size="md">Open partner dashboard <ArrowRight className="h-4 w-4" /></ButtonLink>
               ) : (
                 <ButtonLink href="/partners" size="md">Explore the partner program <ArrowRight className="h-4 w-4" /></ButtonLink>
               )}
-              <ButtonLink href="/reseller/docs" size="md" variant="secondary"><Code2 className="h-4 w-4" /> API documentation</ButtonLink>
+              <ButtonLink href="/partners/docs" size="md" variant="secondary"><Code2 className="h-4 w-4" /> API documentation</ButtonLink>
             </div>
           </section>
 
@@ -52,7 +52,7 @@ export default async function ApiAccessPage() {
           <div className="card-base p-5 text-xs leading-relaxed text-muted">
             <h2 className="font-display text-sm font-bold text-ink">Security model</h2>
             <p className="mt-2">Upstream infrastructure credentials and payment gateway secrets are encrypted on the server and are never exposed to customers or partners. Partner keys only allow access to that partner&apos;s own orders and services.</p>
-            <Link href="/reseller/docs" className="mt-3 inline-flex items-center gap-1 font-bold text-brand hover:underline">Read the API reference <ArrowRight className="h-3.5 w-3.5" /></Link>
+            <Link href="/partners/docs" className="mt-3 inline-flex items-center gap-1 font-bold text-brand hover:underline">Read the API reference <ArrowRight className="h-3.5 w-3.5" /></Link>
           </div>
         </aside>
       </div>
