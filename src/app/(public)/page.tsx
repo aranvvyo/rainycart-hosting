@@ -147,8 +147,6 @@ export default async function HomePage() {
 
       {/* ---------------------------------- HERO ---------------------------------- */}
       <section className="relative overflow-hidden border-b border-line pb-16 pt-12 sm:pb-24 sm:pt-16 lg:pb-28 lg:pt-20">
-        <div className="pointer-events-none absolute inset-0 grid-pattern opacity-60" aria-hidden="true" />
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-gradient-to-b from-brand-soft/50 to-transparent" aria-hidden="true" />
         <div className="container-x relative grid items-center gap-12 lg:grid-cols-[1.02fr_1fr] lg:gap-10">
           <Stagger className="relative z-10" y={18} gap={80} duration={700}>
             <div data-stagger>

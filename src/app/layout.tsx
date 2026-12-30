@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Manrope, Sora } from 'next/font/google';
 import './globals.css';
 import { CurrencyProvider, ThemeProvider } from '@/components/providers';
+import { LiquidBackground } from '@/components/liquid-background';
 import { getViewer } from '@/lib/auth';
 import { getEffectiveRates } from '@/lib/currency';
 import type { CurrencyCode } from '@/lib/constants';
@@ -64,6 +65,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         >
           Skip to content
         </a>
+        <LiquidBackground />
         <ThemeProvider>
           <CurrencyProvider initialCurrency={initialCurrency} rates={rates} isAuthenticated={Boolean(viewer)}>
             {children}
