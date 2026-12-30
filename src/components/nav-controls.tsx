@@ -97,7 +97,7 @@ function CurrencyDropdown({ className }: { className?: string }) {
         <div
           role="listbox"
           aria-label="Choose display currency"
-          className="absolute right-0 z-50 mt-2 w-60 origin-top-right animate-fade-up overflow-hidden rounded-2xl border border-line bg-card p-1.5 shadow-lift"
+          className="absolute left-0 sm:left-auto sm:right-0 z-50 mt-2 w-[min(15rem,calc(100vw-2rem))] sm:w-60 origin-top-left sm:origin-top-right animate-fade-up overflow-hidden rounded-2xl border border-line bg-card p-1.5 shadow-lift"
         >
           {CURRENCY_CODES.map((code) => (
             <button
