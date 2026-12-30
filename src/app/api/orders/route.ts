@@ -2,9 +2,10 @@ import { NextRequest, after } from 'next/server';
 import { z } from 'zod';
 import { getCurrentUser, verifyCsrf } from '@/lib/auth';
 import { ALL_BILLING_CYCLE_CODES, CURRENCY_CODES } from '@/lib/constants';
-import { fail, getClientIp, ok, parsePagination, rateLimit, tooMany } from '@/lib/http';
+import { fail, getClientIp, idempotencyKeyFrom, ok, parsePagination, rateLimit, tooMany } from '@/lib/http';
 import { createOrder, PricingError } from '@/lib/orders';
 import { prisma } from '@/lib/prisma';
+import { logError } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,6 +51,10 @@ export async function POST(request: NextRequest) {
   const parsed = schema.safeParse(body);
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Check your order and try again.', 422);
   if (!user.emailVerifiedAt) return fail('Verify your email address before placing an order.', 403);
+  const idempotencyKey = idempotencyKeyFrom(request, parsed.data.idempotencyKey ?? null);
+  if ((request.headers.get('idempotency-key') || parsed.data.idempotencyKey) && !idempotencyKey) {
+    return fail('Idempotency-Key must be between 8 and 100 characters.', 422);
+  }
 
   try {
     const order = await createOrder({
@@ -64,7 +69,7 @@ export async function POST(request: NextRequest) {
       gameVersion: parsed.data.gameVersion,
       couponCode: parsed.data.couponCode,
       tierId: parsed.data.tierId,
-      idempotencyKey: parsed.data.idempotencyKey,
+      idempotencyKey,
       ip: getClientIp(request),
       requireEmailVerified: true,
     });
@@ -90,7 +95,7 @@ export async function POST(request: NextRequest) {
     );
   } catch (error) {
     if (error instanceof PricingError) return fail(error.message, 422);
-    console.error('[orders:create]', error);
+    logError("orders.create", error);
     return fail('Could not create your order. Please try again.', 500);
   }
 }

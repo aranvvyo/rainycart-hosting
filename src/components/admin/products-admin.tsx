@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import { Archive, ArrowRight, Boxes, Gamepad2, Image as ImageIcon, Layers, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { Badge, Button, ButtonLink, EmptyState } from '@/components/ui';
 import { adminApi, Feedback, useAdminAction } from '@/components/admin/admin-kit';
+import { useDebouncedValue } from '@/components/use-debounced-value';
 import { BILLING_CYCLES } from '@/lib/constants';
 import { DEFAULT_PRICING_TIERS } from '@/lib/pricing-tiers';
 import { formatMoney, roundMoney } from '@/lib/format';
@@ -32,16 +33,17 @@ export function ProductsAdmin({ products, filterCategories }: { products: Produc
   const router = useRouter();
   const { busy, feedback, run } = useAdminAction();
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query, 300);
   const [category, setCategory] = useState('ALL');
   const rows = useMemo(() => {
-    const term = query.trim().toLowerCase();
+    const term = debouncedQuery.trim().toLowerCase();
     return products.filter((product) => {
       if (filterCategories && !filterCategories.includes(product.category)) return false;
       if (category !== 'ALL' && product.category !== category) return false;
       if (!term) return true;
       return `${product.name} ${product.slug} ${product.tagline}`.toLowerCase().includes(term);
     });
-  }, [products, query, category, filterCategories]);
+  }, [products, debouncedQuery, category, filterCategories]);
 
   const archive = (product: ProductAdminRow) => {
     void run(`archive:${product.id}`, async () => {
@@ -286,7 +288,7 @@ export function ProductEditor({ product, panels, suppliers }: { product?: Produc
             <p className="flex items-center gap-2 text-xs font-bold text-ink"><ImageIcon className="h-4 w-4 text-brand" /> Product image</p>
             <p className="mt-0.5 text-[11px] text-muted">JPEG, PNG or WebP up to 2 MB. Shown in the admin catalogue and on the product card when customers view it.</p>
             <div className="mt-3 flex flex-wrap items-center gap-3">
-              {imageState.version ? <img src={imageState.version} alt="Product preview" className="h-16 w-24 rounded-lg border border-line object-cover" /> : <span className="flex h-16 w-24 items-center justify-center rounded-lg border border-dashed border-line text-[10px] text-muted">No image</span>}
+              {imageState.version ? <img src={imageState.version} alt="Product preview" width={96} height={64} loading="lazy" decoding="async" className="h-16 w-24 rounded-lg border border-line object-cover" /> : <span className="flex h-16 w-24 items-center justify-center rounded-lg border border-dashed border-line text-[10px] text-muted">No image</span>}
               {product ? (
                 <>
                   <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-line bg-card px-3 text-xs font-bold text-ink transition hover:border-brand/40">

@@ -5,17 +5,21 @@ import { EmptyState, PageHeader } from '@/components/ui';
 import { canViewSection, requireAdminPage } from '@/lib/admin';
 import { formatDateTime, formatMoney, relativeTime, titleCase } from '@/lib/format';
 import { prisma } from '@/lib/prisma';
+import { parsePageParams } from '@/lib/pagination';
+import { Pagination } from '@/components/pagination';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Admin Wallets' };
-
-export default async function AdminWalletsPage() {
+export default async function AdminWalletsPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const viewer = await requireAdminPage();
   if (!canViewSection(viewer, 'wallets')) return <div className="card-base"><EmptyState icon={Wallet} title="No access" description="Your role does not include wallets.manage." /></div>;
-  const [wallets, total, recentTx, resellerTotal] = await Promise.all([
-    prisma.wallet.findMany({ orderBy: { balanceUsd: 'desc' }, take: 100, include: { user: { select: { id: true, name: true, email: true, status: true } } } }),
+  const { page: pageParam } = await searchParams;
+  const { page, limit, skip, totalPages } = parsePageParams({ page: pageParam }, { defaultLimit: 25 });
+  const [wallets, walletCount, total, recentTx, resellerTotal] = await Promise.all([
+    prisma.wallet.findMany({ orderBy: { balanceUsd: 'desc' }, skip, take: limit, include: { user: { select: { id: true, name: true, email: true, status: true } } } }),
+    prisma.wallet.count(),
     prisma.wallet.aggregate({ _sum: { balanceUsd: true } }),
-    prisma.walletTransaction.findMany({ orderBy: { createdAt: 'desc' }, take: 40, include: { user: { select: { id: true, name: true, email: true } }, createdBy: { select: { name: true } } } }),
+    prisma.walletTransaction.findMany({ orderBy: { createdAt: 'desc' }, take: limit, include: { user: { select: { id: true, name: true, email: true } }, createdBy: { select: { name: true } } } }),
     prisma.reseller.aggregate({ _sum: { walletBalanceUsd: true } }),
   ]);
   return (
@@ -55,6 +59,7 @@ export default async function AdminWalletsPage() {
           )}
         </section>
       </div>
+      <Pagination page={page} pages={totalPages(walletCount)} basePath="/admin/wallets" />
     </div>
   );
 }

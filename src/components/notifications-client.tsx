@@ -27,13 +27,19 @@ const TYPE_STYLES: Record<string, string> = {
 
 export function NotificationsClient({ items }: { items: NotificationRow[] }) {
   const router = useRouter();
+  const [rows, setRows] = useState(items);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const unread = items.filter((item) => !item.readAt).length;
+  const unread = rows.filter((item) => !item.readAt).length;
 
   const act = async (mode: 'id' | 'all' | 'clear', id?: string) => {
     setBusy(id ?? mode);
     setError(null);
+    // Optimistic update: apply the change now and roll back if the server rejects it.
+    const previous = rows;
+    const now = new Date().toISOString();
+    if (mode === 'clear') setRows((current) => current.filter((item) => !item.readAt));
+    else setRows((current) => current.map((item) => (!id || item.id === id ? { ...item, readAt: item.readAt ?? now } : item)));
     try {
       if (mode === 'clear') {
         const response = await fetch('/api/notifications', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: '{}' });
@@ -46,6 +52,7 @@ export function NotificationsClient({ items }: { items: NotificationRow[] }) {
       }
       router.refresh();
     } catch (err) {
+      setRows(previous);
       setError(err instanceof Error ? err.message : 'Notification update failed.');
     } finally {
       setBusy(null);
@@ -63,7 +70,7 @@ export function NotificationsClient({ items }: { items: NotificationRow[] }) {
       </div>
       {error && <p className="mb-4 rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-xs font-semibold text-danger">{error}</p>}
       <div className="space-y-3">
-        {items.map((item) => {
+        {rows.map((item) => {
           const unreadItem = !item.readAt;
           return (
             <article key={item.id} className={cn('card-base flex items-start gap-3.5 p-4 sm:p-5', unreadItem && 'border-brand/35 bg-brand-soft/20')}>
@@ -83,7 +90,7 @@ export function NotificationsClient({ items }: { items: NotificationRow[] }) {
             </article>
           );
         })}
-        {items.length === 0 && <div className="card-base p-10 text-center text-sm text-muted">No notifications yet. Order updates, payment confirmations and support replies appear here.</div>}
+        {rows.length === 0 && <div className="card-base p-10 text-center text-sm text-muted">No notifications yet. Order updates, payment confirmations and support replies appear here.</div>}
       </div>
     </div>
   );

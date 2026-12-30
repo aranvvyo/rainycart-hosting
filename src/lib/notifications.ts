@@ -46,8 +46,19 @@ export async function notifyStaff(input: NotifyInput, db: Db = prisma) {
     where: { status: 'ACTIVE', role: { isStaff: true } },
     select: { id: true },
   });
-  for (const member of staff) {
-    await notify(member.id, { ...input, dedupeKey: input.dedupeKey ? `${input.dedupeKey}:staff:${member.id}` : null }, db);
-  }
+  if (staff.length === 0) return 0;
+  // One round trip for all staff instead of one read + write per staff member.
+  await db.notification.createMany({
+    data: staff.map((member) => ({
+      userId: member.id,
+      title: input.title.slice(0, 160),
+      body: input.body.slice(0, 2000),
+      type: input.type ?? 'INFO',
+      kind: input.kind ?? null,
+      dedupeKey: input.dedupeKey ? `${input.dedupeKey}:staff:${member.id}` : null,
+      link: input.link ?? null,
+    })),
+    skipDuplicates: true,
+  });
   return staff.length;
 }

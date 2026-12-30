@@ -1402,7 +1402,7 @@ function PaymentPanel({
                 {instructions.qrUrl && (
                   <div className="mt-3 inline-block rounded-2xl border border-line bg-white p-3 shadow-soft">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={instructions.qrUrl} alt="Crypto payment QR code from the provider" width={180} height={180} className="h-[180px] w-[180px] rounded-lg object-contain" />
+                    <img src={instructions.qrUrl} alt="Crypto payment QR code from the provider" width={180} height={180} loading="lazy" decoding="async" className="h-[180px] w-[180px] rounded-lg object-contain" />
                   </div>
                 )}
                 {instructions.paymentAddress && (

@@ -139,6 +139,15 @@ export function requestIdFrom(request: Request): string | null {
   return request.headers.get('x-request-id')?.slice(0, 100) ?? null;
 }
 
+/** Reads an Idempotency-Key header (or a body fallback), trimmed and bounded. */
+export function idempotencyKeyFrom(request: Request, bodyKey?: string | null): string | null {
+  const raw = request.headers.get('idempotency-key') ?? bodyKey ?? null;
+  if (!raw) return null;
+  const key = raw.trim();
+  if (key.length < 8 || key.length > 100) return null;
+  return key;
+}
+
 export function parsePagination(request: Request, defaultLimit = 50): { page: number; limit: number; skip: number } {
   const url = new URL(request.url);
   const page = Math.max(1, Number(url.searchParams.get('page') ?? 1) || 1);

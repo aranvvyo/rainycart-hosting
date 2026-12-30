@@ -193,7 +193,7 @@ export function PayOrderPanel({
               <div className="flex justify-center">
                 <div className="rounded-2xl border border-line bg-white p-3 shadow-soft">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={instructions.qrUrl} alt="Payment QR code from the provider" width={200} height={200} className="h-[200px] w-[200px] rounded-lg object-contain" />
+                  <img src={instructions.qrUrl} alt="Payment QR code from the provider" width={200} height={200} loading="lazy" decoding="async" className="h-[200px] w-[200px] rounded-lg object-contain" />
                 </div>
               </div>
             )}

@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { fail, ok } from '@/lib/http';
 import { authenticateResellerRequest, logResellerRequest, renewResellerService, ResellerOrderError } from '@/lib/reseller';
+import { logError } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,7 +29,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       await logResellerRequest(request, error.status, false, reseller.id, error.message, started, meta);
       return fail(error.message, error.status);
     }
-    console.error('[reseller:renew]', error);
+    logError("reseller.renew", error);
     await logResellerRequest(request, 500, false, reseller.id, 'Renewal failed.', started, meta);
     return fail('Could not renew the service.', 500);
   }

@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { fail, ok } from '@/lib/http';
 import { runPriceSync } from '@/lib/price-sync';
+import { logError } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
     const result = await runPriceSync();
     return ok(result);
   } catch (error) {
-    console.error('[cron:price-sync]', error);
+    logError("cron.price.sync", error);
     return fail('Price sync failed.', 500);
   }
 }

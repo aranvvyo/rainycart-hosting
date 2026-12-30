@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { fail, ok } from '@/lib/http';
 import { processRenewalCycle } from '@/lib/renewals-cron';
+import { logError } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +19,7 @@ export async function GET(request: NextRequest) {
     const result = await processRenewalCycle();
     return ok(result);
   } catch (error) {
-    console.error('[cron:renewals]', error);
+    logError("cron.renewals", error);
     return fail('Renewal cycle failed.', 500);
   }
 }

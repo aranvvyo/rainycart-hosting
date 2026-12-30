@@ -84,7 +84,7 @@ export default async function ProductsPage() {
                       >
                         {product.imageUrl && (
                           <div className="mb-5 overflow-hidden rounded-2xl border border-line bg-elevated">
-                            <img src={product.imageUrl} alt={`${product.name} preview`} className="h-36 w-full object-cover" loading="lazy" />
+                            <img src={product.imageUrl} alt={`${product.name} preview`} width={640} height={144} className="h-36 w-full object-cover" loading="lazy" decoding="async" />
                           </div>
                         )}
                         <div className="flex items-start justify-between gap-4">

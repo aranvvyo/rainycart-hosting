@@ -39,7 +39,7 @@ function stateFor(name: string): BreakerState {
 
 export async function withCircuitBreaker<T>(name: string, fn: () => Promise<T>, options: BreakerOptions = {}): Promise<T> {
   const threshold = options.failureThreshold ?? 5;
-  const cooldown = options.cooldownMs ?? 60_000;
+  const cooldown = options.cooldownMs ?? 30_000;
   const state = stateFor(name);
   const now = Date.now();
   if (state.openedAt !== null) {

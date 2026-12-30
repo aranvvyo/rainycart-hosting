@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { fail, ok } from '@/lib/http';
 import { ensurePeriodicJobs, runJobs } from '@/lib/jobs';
+import { logError } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +19,7 @@ export async function GET(request: NextRequest) {
     const result = await runJobs({ limit: 10 });
     return ok({ periodic, ...result });
   } catch (error) {
-    console.error('[cron:worker]', error);
+    logError("cron.worker", error);
     return fail('Worker run failed.', 500);
   }
 }

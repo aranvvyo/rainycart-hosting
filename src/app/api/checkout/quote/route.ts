@@ -4,6 +4,7 @@ import { getViewer } from '@/lib/auth';
 import { ALL_BILLING_CYCLE_CODES, CURRENCY_CODES } from '@/lib/constants';
 import { fail, getClientIp, isSameOrigin, ok, rateLimit, tooMany } from '@/lib/http';
 import { quoteForCheckout, PricingError } from '@/lib/orders';
+import { logError } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +40,7 @@ export async function POST(request: NextRequest) {
     return ok(result);
   } catch (error) {
     if (error instanceof PricingError) return fail(error.message, 422);
-    console.error('[checkout/quote]', error);
+    logError("checkout.quote", error);
     return fail('Could not calculate a quote right now.', 500);
   }
 }

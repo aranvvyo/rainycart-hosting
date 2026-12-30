@@ -12,17 +12,24 @@ import { BILLING_CYCLES, CURRENCIES, SERVICE_STATUS_LABELS, type BillingCycleCod
 import { getEffectiveRates } from '@/lib/currency';
 import { formatDate, formatMoney, mbToGb, roundMoney, titleCase } from '@/lib/format';
 import { prisma } from '@/lib/prisma';
+import { parsePageParams } from '@/lib/pagination';
+import { Pagination } from '@/components/pagination';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'My Services' };
-
-export default async function ServicesPage() {
+export default async function ServicesPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const viewer = await getViewer();
   if (!viewer) redirect('/login?next=/dashboard/services');
-  const [services, ratesResult, soulixerServices] = await Promise.all([
-    prisma.hostingService.findMany({ where: { userId: viewer.id, archivedAt: null }, orderBy: { createdAt: 'desc' }, include: { pterodactylMapping: true } }),
+  const { page: pageParam } = await searchParams;
+  const { page, limit, skip, totalPages } = parsePageParams({ page: pageParam }, { defaultLimit: 25 });
+  const serviceWhere = { userId: viewer.id, archivedAt: null };
+  const gameWhere = { userId: viewer.id, status: { in: ['ACTIVE', 'PAUSED'] } };
+  const [services, serviceCount, ratesResult, soulixerServices, gameCount] = await Promise.all([
+    prisma.hostingService.findMany({ where: serviceWhere, orderBy: { createdAt: 'desc' }, skip, take: limit, include: { pterodactylMapping: true } }),
+    prisma.hostingService.count({ where: serviceWhere }),
     getEffectiveRates(),
-    prisma.soulixerAssignment.findMany({ where: { userId: viewer.id, status: { in: ['ACTIVE', 'PAUSED'] } }, orderBy: { createdAt: 'desc' } }),
+    prisma.soulixerAssignment.findMany({ where: gameWhere, orderBy: { createdAt: 'desc' }, skip, take: limit }),
+    prisma.soulixerAssignment.count({ where: gameWhere }),
   ]);
   const currency = viewer.currency as CurrencyCode;
   const rate = ratesResult.rates[currency] || 1;
@@ -186,6 +193,7 @@ export default async function ServicesPage() {
         </Stagger>
       )}
 
+      <Pagination page={page} pages={Math.max(totalPages(serviceCount), totalPages(gameCount))} basePath="/dashboard/services" />
       {services.length > 0 && (
         <p className="mt-6 text-xs leading-relaxed text-muted">
           Actions are shown only when supported. Need a manual reinstall, OS change or upgrade for a VPS or RDP server? Open an upgrade or support ticket from the service card.

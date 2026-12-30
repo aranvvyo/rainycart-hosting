@@ -2,13 +2,14 @@ import 'server-only';
 import { prisma } from './prisma';
 import { resolveProductForPricing, type CatalogProduct } from './pricing';
 import { bumpCacheVersion, cacheRemember } from './redis';
+import { invalidatePublicCache, PUBLIC_CACHE_TTL_SECONDS, publicCache } from './cache';
 import { customerSafeCopy } from './soulixer-ops';
 
-const CATALOG_TTL_SECONDS = Number(process.env.CATALOG_CACHE_TTL_SECONDS) > 0 ? Number(process.env.CATALOG_CACHE_TTL_SECONDS) : 60;
+const CATALOG_TTL_SECONDS = PUBLIC_CACHE_TTL_SECONDS;
 
 /** Invalidates every catalog/settings cache key immediately (products, testimonials). */
 export async function invalidateCatalogCache(): Promise<void> {
-  await Promise.all([bumpCacheVersion('catalog'), bumpCacheVersion('settings')]);
+  await Promise.all([bumpCacheVersion('catalog'), bumpCacheVersion('settings'), invalidatePublicCache()]);
 }
 
 const productInclude = {
@@ -46,7 +47,7 @@ export function toCatalogProduct(product: NonNullable<ProductRow>): CatalogProdu
 
 export async function getCatalogProducts(options: { activeOnly?: boolean } = {}): Promise<CatalogProduct[]> {
   const activeOnly = options.activeOnly !== false;
-  return cacheRemember('catalog', activeOnly ? 'products:active' : 'products:all', CATALOG_TTL_SECONDS, async () => {
+  return publicCache(activeOnly ? 'products:active' : 'products:all', CATALOG_TTL_SECONDS, async () => {
     const products = await prisma.product.findMany({
       where: activeOnly ? { isActive: true } : {},
       include: productInclude,
@@ -57,14 +58,14 @@ export async function getCatalogProducts(options: { activeOnly?: boolean } = {})
 }
 
 export async function getCatalogProductBySlug(slug: string): Promise<CatalogProduct | null> {
-  return cacheRemember('catalog', `product:${slug}`, CATALOG_TTL_SECONDS, async () => {
+  return publicCache(`product:${slug}`, CATALOG_TTL_SECONDS, async () => {
     const product = await prisma.product.findFirst({ where: { slug, isActive: true }, include: productInclude });
     return product ? toCatalogProduct(product) : null;
   });
 }
 
 export async function getStorefrontSummary() {
-  return cacheRemember('catalog', 'storefront-summary', CATALOG_TTL_SECONDS, buildStorefrontSummary);
+  return publicCache('storefront-summary', CATALOG_TTL_SECONDS, buildStorefrontSummary);
 }
 
 async function buildStorefrontSummary() {

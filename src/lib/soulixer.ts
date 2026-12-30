@@ -1,4 +1,5 @@
 import 'server-only';
+import { CircuitOpenError, withCircuitBreaker } from './resilience';
 
 /**
  * Server-side Soulixer Reseller API client (spec v1.2.0).
@@ -227,7 +228,7 @@ function buildUrl(path: string, query?: SoulixerRequestOptions['query']): string
  * Calls the Soulixer Reseller API. Only idempotent GET calls retry with exponential backoff,
  * and GET calls honour Retry-After on 429. POST/PUT/PATCH/DELETE are sent exactly once.
  */
-export async function soulixerRequest<T = unknown>(method: SoulixerMethod, path: string, options: SoulixerRequestOptions = {}): Promise<SoulixerEnvelope<T>> {
+async function soulixerRequestInner<T = unknown>(method: SoulixerMethod, path: string, options: SoulixerRequestOptions = {}): Promise<SoulixerEnvelope<T>> {
   const token = process.env.SOULIXER_API_TOKEN?.trim();
   if (!token) {
     throw new SoulixerError('Soulixer is not configured on this server. Ask an administrator to set SOULIXER_API_TOKEN.', { status: 503 });
@@ -306,6 +307,16 @@ export async function soulixerRequest<T = unknown>(method: SoulixerMethod, path:
   }
 
   throw lastError ?? new SoulixerError(SOULIXER_MESSAGES[502], { status: 502 });
+}
+
+/** Wraps the provider client in the shared circuit breaker: 5 failures in 60s opens for 60s. */
+export async function soulixerRequest<T = unknown>(method: SoulixerMethod, path: string, options: SoulixerRequestOptions = {}): Promise<SoulixerEnvelope<T>> {
+  try {
+    return await withCircuitBreaker('provider:soulixer', () => soulixerRequestInner<T>(method, path, options), { failureThreshold: 5, cooldownMs: 30_000 });
+  } catch (error) {
+    if (error instanceof CircuitOpenError) throw new SoulixerError(error.message, { status: 503 });
+    throw error;
+  }
 }
 
 /* --------------------------- Typed API helpers --------------------------- */

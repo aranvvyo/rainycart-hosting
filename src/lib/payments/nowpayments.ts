@@ -99,7 +99,7 @@ export async function createNowInvoice(
     ipn_callback_url: input.ipnCallbackUrl,
     success_url: input.successUrl,
     cancel_url: input.cancelUrl,
-  }), { failureThreshold: 5, cooldownMs: 60_000 });
+  }), { failureThreshold: 5, cooldownMs: 30_000 });
   if (!invoice?.invoice_url || !invoice?.id) {
     throw new NowPaymentsError('NOWPayments did not return an invoice URL.');
   }
@@ -107,7 +107,7 @@ export async function createNowInvoice(
 }
 
 export async function getNowPayment(apiKey: string, paymentId: string): Promise<Record<string, unknown>> {
-  return withCircuitBreaker('payment:nowpayments', () => npRequest<Record<string, unknown>>(apiKey, 'GET', `/payment/${encodeURIComponent(paymentId)}`), { failureThreshold: 5, cooldownMs: 60_000 });
+  return withCircuitBreaker('payment:nowpayments', () => npRequest<Record<string, unknown>>(apiKey, 'GET', `/payment/${encodeURIComponent(paymentId)}`), { failureThreshold: 5, cooldownMs: 30_000 });
 }
 
 function sortDeep(value: unknown): unknown {

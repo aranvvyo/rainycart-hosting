@@ -234,10 +234,13 @@ test('ticket attachments: validates type, size, encoding and file names', async 
   const { parseTicketAttachment, MAX_ATTACHMENT_BYTES } = await import('../src/lib/ticket-files');
   assert.equal(parseTicketAttachment(null), null);
   assert.equal(parseTicketAttachment({ name: 'x.txt', mime: 'text/plain', dataBase64: '' }), null);
-  const ok = parseTicketAttachment({ name: 'screen.png', mime: 'image/png', dataBase64: Buffer.from('png-data').toString('base64') });
+  // Magic bytes must match the declared type; a real PNG signature is required.
+  const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const ok = parseTicketAttachment({ name: 'screen.png', mime: 'image/png', dataBase64: pngHeader.toString('base64') });
   assert.ok(ok);
   assert.equal(ok?.mime, 'image/png');
   assert.equal(ok?.size, 8);
+  assert.match(ok?.name ?? '', /^[0-9a-f-]{36}\.png$/);
   const unsafeName = parseTicketAttachment({ name: '../../evil\r\n.txt', mime: 'text/plain', dataBase64: Buffer.from('hello').toString('base64') });
   assert.equal(unsafeName?.name.includes('/'), false);
   assert.equal(unsafeName?.name.includes('\r'), false);

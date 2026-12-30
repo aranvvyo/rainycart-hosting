@@ -7,6 +7,7 @@ import { getViewer } from '@/lib/auth';
 import { CURRENCIES, ORDER_STATUS_LABELS, type CurrencyCode } from '@/lib/constants';
 import { formatDate, formatMoney, relativeTime, titleCase } from '@/lib/format';
 import { prisma } from '@/lib/prisma';
+import { parsePageParams } from '@/lib/pagination';
 import { cn } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +22,7 @@ const FILTERS = [
   { value: 'CANCELLED', label: 'Cancelled' },
 ];
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 25;
 
 const PROGRESS: Record<string, { percent: number; next: string }> = {
   PENDING_PAYMENT: { percent: 25, next: 'Complete payment from your invoice to start provisioning.' },
@@ -60,15 +61,15 @@ export default async function MyOrdersPage({ searchParams }: { searchParams: Pro
   if (!viewer) redirect('/login?next=/dashboard/orders');
   const params = await searchParams;
   const status = FILTERS.some((item) => item.value === params.status) ? params.status ?? '' : '';
-  const page = Math.max(1, Number(params.page ?? 1) || 1);
+  const { page, limit, skip } = parsePageParams({ page: params.page }, { defaultLimit: PAGE_SIZE });
 
   const where = { userId: viewer.id, ...(status ? { status: status as never } : {}) };
   const [orders, total] = await Promise.all([
     prisma.order.findMany({
       where,
       orderBy: { createdAt: 'desc' },
-      take: PAGE_SIZE,
-      skip: (page - 1) * PAGE_SIZE,
+      take: limit,
+      skip,
       include: {
         items: { select: { productName: true, category: true, configuration: true } },
         payments: { select: { gateway: true, status: true } },
@@ -77,7 +78,7 @@ export default async function MyOrdersPage({ searchParams }: { searchParams: Pro
     }),
     prisma.order.count({ where }),
   ]);
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const pages = Math.max(1, Math.ceil(total / limit));
 
   return (
     <div>

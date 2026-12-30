@@ -84,6 +84,15 @@ export function NotificationBell({ href, initialUnread }: { href: string; initia
   const markRead = async (id?: string) => {
     setBusy(id ?? 'all');
     setError(null);
+    // Optimistic update: move the badge and row immediately, roll back if the server call fails.
+    const previousItems = items;
+    const previousUnread = unread;
+    setItems((current) => current.map((item) => (!id || item.id === id ? { ...item, readAt: item.readAt ?? new Date().toISOString() } : item)));
+    setUnread((current) => {
+      if (!id) return 0;
+      const target = previousItems.find((item) => item.id === id);
+      return Math.max(0, current - (target && !target.readAt ? 1 : 0));
+    });
     try {
       const response = await fetch('/api/notifications', {
         method: 'POST',
@@ -92,13 +101,9 @@ export function NotificationBell({ href, initialUnread }: { href: string; initia
       });
       const body = await response.json().catch(() => null);
       if (!response.ok || !body?.ok) throw new Error(body?.error || 'Could not update notifications.');
-      setItems((current) => current.map((item) => (!id || item.id === id ? { ...item, readAt: item.readAt ?? new Date().toISOString() } : item)));
-      setUnread((current) => {
-        if (!id) return 0;
-        const target = items.find((item) => item.id === id);
-        return Math.max(0, current - (target && !target.readAt ? 1 : 0));
-      });
     } catch (err) {
+      setItems(previousItems);
+      setUnread(previousUnread);
       setError(err instanceof Error ? err.message : 'Could not update notifications.');
     } finally {
       setBusy(null);

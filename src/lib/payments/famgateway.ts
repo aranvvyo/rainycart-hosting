@@ -108,7 +108,7 @@ export async function createFamOrder(input: {
       redirect_url: input.redirectUrl,
       webhook_url: input.webhookUrl,
     },
-  }), { failureThreshold: 5, cooldownMs: 60_000 });
+  }), { failureThreshold: 5, cooldownMs: 30_000 });
   if (!response?.data?.order_id) {
     throw new FamGatewayError(response?.message || 'FamGateway did not return an order id.');
   }
@@ -157,7 +157,7 @@ export async function verifyFamOrder(apiKey: string, providerOrderId: string): P
     apiKey,
     method: 'GET',
     path: `/verify-order.php?order_id=${encodeURIComponent(providerOrderId)}`,
-  }), { failureThreshold: 5, cooldownMs: 60_000 });
+  }), { failureThreshold: 5, cooldownMs: 30_000 });
   return normaliseFamVerification(body);
 }
 

@@ -6,14 +6,21 @@ import { Badge, ButtonLink, EmptyState, PageHeader, StatusBadge } from '@/compon
 import { getViewer } from '@/lib/auth';
 import { formatDateTime, relativeTime } from '@/lib/format';
 import { prisma } from '@/lib/prisma';
+import { parsePageParams } from '@/lib/pagination';
+import { Pagination } from '@/components/pagination';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Support Tickets' };
-
-export default async function TicketsPage() {
+export default async function TicketsPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const viewer = await getViewer();
   if (!viewer) redirect('/login?next=/dashboard/tickets');
-  const tickets = await prisma.supportTicket.findMany({ where: { userId: viewer.id }, orderBy: { updatedAt: 'desc' }, include: { _count: { select: { messages: true } } } });
+  const { page: pageParam } = await searchParams;
+  const { page, limit, skip, totalPages } = parsePageParams({ page: pageParam }, { defaultLimit: 25 });
+  const where = { userId: viewer.id };
+  const [tickets, total] = await Promise.all([
+    prisma.supportTicket.findMany({ where, orderBy: { updatedAt: 'desc' }, skip, take: limit, include: { _count: { select: { messages: true } } } }),
+    prisma.supportTicket.count({ where }),
+  ]);
 
   return (
     <div>
@@ -42,6 +49,7 @@ export default async function TicketsPage() {
           </div>
         </div>
       )}
+      <Pagination page={page} pages={totalPages(total)} basePath="/dashboard/tickets" />
     </div>
   );
 }

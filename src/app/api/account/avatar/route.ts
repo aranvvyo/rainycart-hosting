@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { getCurrentUser, verifyCsrf } from '@/lib/auth';
 import { audit, fail, getClientIp, ok, rateLimit, tooMany } from '@/lib/http';
 import { MAX_IMAGE_BYTES, validateImageBytes } from '@/lib/media';
+import { sanitizeImageBytes } from '@/lib/image-sanitize';
 import { prisma } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
@@ -29,10 +30,11 @@ export async function POST(request: NextRequest) {
   const check = validateImageBytes(bytes);
   if (!check.ok || !check.mime) return fail(check.error ?? 'Only JPEG, PNG and WebP images are accepted.', 422);
 
+  const clean = await sanitizeImageBytes(bytes, check.mime);
   const updatedAt = new Date();
   await prisma.user.update({
     where: { id: user.id },
-    data: { avatarData: Buffer.from(bytes), avatarMime: check.mime, avatarUpdatedAt: updatedAt },
+    data: { avatarData: Buffer.from(clean.bytes), avatarMime: check.mime, avatarUpdatedAt: updatedAt },
   });
   await audit({ userId: user.id, action: 'account.avatar_updated', entity: 'User', entityId: user.id, metadata: { mime: check.mime, bytes: bytes.length }, ip: getClientIp(request) });
   return ok({ avatarUrl: `/api/account/avatar/${user.id}?v=${updatedAt.getTime()}`, updatedAt: updatedAt.toISOString() });

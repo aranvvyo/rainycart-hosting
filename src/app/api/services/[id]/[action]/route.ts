@@ -22,12 +22,13 @@ import {
 } from '@/lib/provisioning/pterodactyl';
 import { renewServiceWithWallet, RenewalError } from '@/lib/renewals';
 import { generateTicketNumber } from '@/lib/tickets';
+import { logError } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
 const ptError = (error: unknown) => {
   if (error instanceof PterodactylError) return fail(error.message, error.status && error.status >= 400 && error.status < 600 ? error.status : 502);
-  console.error('[services:action]', error);
+  logError("services.action", error);
   return fail('The provider request failed. Please try again.', 502);
 };
 

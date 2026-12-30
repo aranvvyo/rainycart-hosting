@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { runJobs } from '@/lib/jobs';
 import { authenticateResellerRequest, logResellerRequest, placeResellerOrder, ResellerOrderError } from '@/lib/reseller';
 import { cursorCondition, encodeCursor, parseListParams } from '@/lib/pagination';
+import { logError } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -84,7 +85,7 @@ export async function POST(request: NextRequest) {
     const result = await placeResellerOrder(reseller, parsed.data);
     await logResellerRequest(request, result.alreadyProcessed ? 200 : 201, true, result.order?.id ?? reseller.id, null, started, meta);
     after(async () => {
-      try { await runJobs({ limit: 2 }); } catch (error) { console.error('[reseller:orders] background jobs failed', error); }
+      try { await runJobs({ limit: 2 }); } catch (error) { logError("reseller.orders.background.jobs.failed", error); }
     });
     const full = await prisma.order.findUnique({ where: { id: result.order.id }, include: { items: true, services: true } });
     return ok({ alreadyProcessed: result.alreadyProcessed, wholesaleDiscountPercent: result.wholesaleDiscountPercent, order: full ? serializeResellerOrder(full) : null }, result.alreadyProcessed ? 200 : 201);
@@ -93,7 +94,7 @@ export async function POST(request: NextRequest) {
       await logResellerRequest(request, error.status, false, reseller.id, error.message, started, meta);
       return fail(error.message, error.status);
     }
-    console.error('[reseller:orders:post]', error);
+    logError("reseller.orders.post", error);
     await logResellerRequest(request, 500, false, reseller.id, 'Order creation failed.', started, meta);
     return fail('Could not create the reseller order. Check the product configuration or contact support.', 500);
   }

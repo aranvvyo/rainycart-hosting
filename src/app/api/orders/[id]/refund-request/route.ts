@@ -4,6 +4,7 @@ import { getCurrentUser, verifyCsrf } from '@/lib/auth';
 import { audit, fail, getClientIp, ok, rateLimit, tooMany } from '@/lib/http';
 import { notifyStaff } from '@/lib/notifications';
 import { createRefundRequest, RefundError } from '@/lib/refunds';
+import { logError } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +24,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     return ok({ id: result.id, refundNumber: result.refundNumber, amountUsd: result.amountUsd, status: result.status });
   } catch (error) {
     if (error instanceof RefundError) return fail(error.message, error.status);
-    console.error('[refund-request]', error);
+    logError("refund.request", error);
     return fail('Could not submit the refund request. Try again.', 500);
   }
 }

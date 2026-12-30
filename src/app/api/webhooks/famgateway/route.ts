@@ -1,6 +1,7 @@
 import { NextRequest, after } from 'next/server';
 import { handleFamGatewayWebhook } from '@/lib/payments/famgateway-webhook';
 import { runJobs } from '@/lib/jobs';
+import { logError } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,7 @@ export async function POST(request: NextRequest) {
       try {
         await runJobs({ limit: 3 });
       } catch (error) {
-        console.error('[webhook:famgateway] background jobs failed', error);
+        logError("webhook.famgateway.background.jobs.failed", error);
       }
     });
   }
