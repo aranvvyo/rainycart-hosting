@@ -54,10 +54,8 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
 // Password policy lives in password-policy.ts; re-exported so existing imports keep working.
 export { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, validatePassword } from './password-policy';
 
-/** Reads the session cookie and resolves the active user with role permissions. */
-export async function getCurrentUser(): Promise<AuthUser | null> {
-  const store = await cookies();
-  const token = store.get(SESSION_COOKIE)?.value;
+/** Resolves a raw session token to an active user. Sessions for banned or suspended users are rejected. */
+export async function resolveSessionUser(token: string | null | undefined): Promise<AuthUser | null> {
   if (!token) return null;
   const session = await prisma.session.findUnique({
     where: { tokenHash: sha256(token) },
@@ -72,6 +70,12 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
   if (!session || session.expiresAt <= new Date()) return null;
   if (session.user.status !== 'ACTIVE') return null;
   return session.user;
+}
+
+/** Reads the session cookie and resolves the active user with role permissions. */
+export async function getCurrentUser(): Promise<AuthUser | null> {
+  const store = await cookies();
+  return resolveSessionUser(store.get(SESSION_COOKIE)?.value);
 }
 
 /** Memoised version for Server Components. */

@@ -519,6 +519,11 @@ export class OrderPaymentError extends Error {
   }
 }
 
+/** Returns the order only when it belongs to the given user (customer isolation). */
+export async function getOwnedOrder(orderId: string, userId: string) {
+  return prisma.order.findFirst({ where: { id: orderId, userId }, select: { id: true, userId: true, status: true } });
+}
+
 /**
  * Marks a verified payment as successful and moves the order to PAID atomically.
  * The order row is locked FOR UPDATE, so duplicate webhooks can never double-provision or double-credit.

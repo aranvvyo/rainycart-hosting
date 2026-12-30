@@ -1,9 +1,11 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { can, getCurrentUser, verifyCsrf, type AuthUser } from '@/lib/auth';
+import { getCurrentUser, verifyCsrf } from '@/lib/auth';
+import { guard } from '@/lib/admin-rbac';
+import { logError } from '@/lib/logger';
 import { encryptSecret } from '@/lib/crypto';
 import { clearRatesCache, getCurrencySettings, getEffectiveRates, syncRates } from '@/lib/currency';
-import { CURRENCIES, CURRENCY_CODES, type PermissionKey } from '@/lib/constants';
+import { CURRENCIES, CURRENCY_CODES } from '@/lib/constants';
 import { audit, fail, getClientIp, ok, rateLimit, tooMany } from '@/lib/http';
 import { notify } from '@/lib/notifications';
 import { prisma } from '@/lib/prisma';
@@ -41,40 +43,11 @@ import { approveQueuedPrice, getPriceHealth, rejectQueuedPrice, runPriceSync, se
 
 export const dynamic = 'force-dynamic';
 
-const PERMISSION_FOR: Record<string, PermissionKey> = {
-  admins: 'admins.manage', refunds: 'orders.manage', health: 'logs.view',
-  products: 'products.manage', configurations: 'products.manage', addons: 'products.manage',
-  orders: 'orders.manage', services: 'orders.manage',
-  wallets: 'wallets.manage', customers: 'customers.manage',
-  suppliers: 'suppliers.manage', pterodactyl: 'suppliers.manage',
-  gateways: 'payments.manage', currency: 'settings.manage',
-  coupons: 'coupons.manage', affiliates: 'affiliates.manage', resellers: 'resellers.manage',
-  tickets: 'tickets.manage', notifications: 'customers.manage', settings: 'settings.manage',
-  transactions: 'payments.manage', payments: 'payments.manage', invoices: 'invoices.manage',
-  jobs: 'logs.view', webhooks: 'logs.view', 'audit-logs': 'logs.view', 'api-logs': 'logs.view', logs: 'logs.view',
-  reports: 'reports.view', withdrawals: 'wallets.manage', 'reseller-keys': 'resellers.manage', cron: 'logs.view',
-  diagnostics: 'settings.manage',
-  pricing: 'settings.manage',
-  homepage: 'settings.manage',
-  soulixer: 'customers.manage',
-  'payment-maintenance': 'payments.manage',
-  'price-sync': 'settings.manage',
-};
-
-function guard(user: AuthUser, segment: string) {
-  const perm = PERMISSION_FOR[segment];
-  if (!perm || !can(user, perm)) return fail('You do not have permission for this action.', 403);
-  // Administrator account management is reserved for Super Admins only.
-  // An ordinary Admin can never invite, change or promote to SUPER_ADMIN.
-  if (segment === 'admins' && user.role.key !== 'SUPER_ADMIN') {
-    return fail('Only a Super Admin can manage administrator accounts.', 403);
-  }
-  return null;
-}
-
 export async function GET(_request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const user = await getCurrentUser();
   if (!user) return fail('Sign in first.', 401);
+  const limited = await rateLimit(`admin-api:get:${user.id}`, 120, 60 * 1000);
+  if (!limited.allowed) return tooMany(limited.retryAfter);
   const { path } = await context.params;
   const denied = guard(user, path[0]);
   if (denied) return denied;
@@ -930,7 +903,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
     if (error instanceof AdminTeamError) return fail(error.message, error.status);
     if (error instanceof ProvisioningError) return fail(error.message, 409);
     if (error instanceof PterodactylError) return fail(error.message, error.status && error.status >= 400 && error.status < 600 ? error.status : 502);
-    console.error('[admin:api]', seg, id, action, error);
+    logError('admin.api.post', error, { seg, id, action });
     return fail('The admin action failed. Check the server logs for details.', 500);
   }
 }
@@ -1212,7 +1185,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ p
     return fail('Unknown admin update.', 404);
   } catch (error) {
     if (error instanceof PterodactylError) return fail(error.message, error.status && error.status >= 400 && error.status < 600 ? error.status : 502);
-    console.error('[admin:api:patch]', seg, id, action, error);
+    logError('admin.api.patch', error, { seg, id, action });
     return fail('The update failed. Check the values and try again.', 500);
   }
 }
@@ -1254,7 +1227,7 @@ export async function DELETE(_request: NextRequest, context: { params: Promise<{
     }
     return fail('Unknown admin delete action. Products are archived instead of hard-deleted so existing order history stays intact.', 404);
   } catch (error) {
-    console.error('[admin:api:delete]', seg, id, error);
+    logError('admin.api.delete', error, { seg, id });
     return fail('The delete failed. The record may be referenced by existing orders.', 409);
   }
 }

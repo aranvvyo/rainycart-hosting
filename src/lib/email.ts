@@ -321,7 +321,7 @@ export async function sendEmail(input: EmailInput): Promise<SendEmailResult> {
         }
         return failSafe(last ?? { delivered: false, provider: 'resend', failureType: 'provider_rejected', error: 'Email delivery failed.' });
       },
-      { failureThreshold: 5, cooldownMs: 60_000 }
+      { failureThreshold: 5, cooldownMs: 30_000 }
     );
   } catch (error) {
     if (error instanceof EmailAttemptFailure) return failSafe(error.result);

@@ -7,6 +7,8 @@ import { getViewer } from '@/lib/auth';
 import type { CurrencyCode } from '@/lib/constants';
 import { formatDate, formatMoney, titleCase } from '@/lib/format';
 import { prisma } from '@/lib/prisma';
+import { parsePageParams } from '@/lib/pagination';
+import { Pagination } from '@/components/pagination';
 import { cn } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
@@ -18,17 +20,18 @@ const FILTERS = [
   { key: 'paid', label: 'Paid' },
 ];
 
-export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
+export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ status?: string; page?: string }> }) {
   const viewer = await getViewer();
   if (!viewer) redirect('/login?next=/dashboard/invoices');
-  const { status } = await searchParams;
+  const { status, page: pageParam } = await searchParams;
+  const { page, limit, skip, totalPages } = parsePageParams({ page: pageParam }, { defaultLimit: 25 });
   const filter = ['all', 'unpaid', 'paid'].includes(status ?? '') ? (status as string) : 'all';
   const where = {
     userId: viewer.id,
     ...(filter === 'unpaid' ? { status: { in: ['OPEN', 'OVERDUE'] as ('OPEN' | 'OVERDUE')[] } } : filter === 'paid' ? { status: 'PAID' as const } : {}),
   };
   const [invoices, counts] = await Promise.all([
-    prisma.invoice.findMany({ where, orderBy: { issuedAt: 'desc' }, take: 100 }),
+    prisma.invoice.findMany({ where, orderBy: { issuedAt: 'desc' }, skip, take: limit }),
     Promise.all([
       prisma.invoice.count({ where: { userId: viewer.id } }),
       prisma.invoice.count({ where: { userId: viewer.id, status: { in: ['OPEN', 'OVERDUE'] } } }),
@@ -84,6 +87,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
           </div>
         </div>
       )}
+      <Pagination page={page} pages={totalPages(counts[0])} basePath="/dashboard/invoices" params={{ status: filter === 'all' ? undefined : filter }} />
     </div>
   );
 }

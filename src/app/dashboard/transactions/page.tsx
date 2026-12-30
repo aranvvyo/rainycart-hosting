@@ -6,6 +6,8 @@ import { getViewer } from '@/lib/auth';
 import { PAYMENT_STATUS_LABELS, type CurrencyCode } from '@/lib/constants';
 import { formatDateTime, formatMoney, relativeTime, titleCase } from '@/lib/format';
 import { prisma } from '@/lib/prisma';
+import { parsePageParams } from '@/lib/pagination';
+import { Pagination } from '@/components/pagination';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Transactions' };
@@ -14,13 +16,17 @@ const WALLET_TX_LABELS: Record<string, string> = {
   CREDIT: 'Wallet top-up', DEBIT: 'Wallet payment', REFUND: 'Refund', ADJUSTMENT: 'Adjustment', COMMISSION: 'Affiliate commission', RESELLER_DEPOSIT: 'Partner deposit',
 };
 
-export default async function TransactionsPage() {
+export default async function TransactionsPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const viewer = await getViewer();
   if (!viewer) redirect('/login?next=/dashboard/transactions');
-  const [payments, walletTx, wallet] = await Promise.all([
-    prisma.payment.findMany({ where: { userId: viewer.id }, orderBy: { createdAt: 'desc' }, take: 60, include: { order: { select: { orderNumber: true } } } }),
-    prisma.walletTransaction.findMany({ where: { userId: viewer.id }, orderBy: { createdAt: 'desc' }, take: 60 }),
+  const { page: pageParam } = await searchParams;
+  const { page, limit, skip, totalPages } = parsePageParams({ page: pageParam }, { defaultLimit: 25 });
+  const [payments, paymentCount, walletTx, wallet, walletTxCount] = await Promise.all([
+    prisma.payment.findMany({ where: { userId: viewer.id }, orderBy: { createdAt: 'desc' }, skip, take: limit, include: { order: { select: { orderNumber: true } } } }),
+    prisma.payment.count({ where: { userId: viewer.id } }),
+    prisma.walletTransaction.findMany({ where: { userId: viewer.id }, orderBy: { createdAt: 'desc' }, skip, take: limit }),
     prisma.wallet.findUnique({ where: { userId: viewer.id } }),
+    prisma.walletTransaction.count({ where: { userId: viewer.id } }),
   ]);
 
   return (
@@ -29,7 +35,7 @@ export default async function TransactionsPage() {
 
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <div className="card-base p-5"><p className="text-[10px] font-bold uppercase tracking-wider text-muted">Wallet balance</p><p className="mt-1 font-display text-2xl font-extrabold tracking-tight text-ink">{formatMoney(Number(wallet?.balanceUsd ?? 0), 'USD')}</p><p className="mt-1 text-[11px] text-muted">Stored and settled in USD</p></div>
-        <div className="card-base p-5"><p className="text-[10px] font-bold uppercase tracking-wider text-muted">Payment records</p><p className="mt-1 font-display text-2xl font-extrabold tracking-tight text-ink">{payments.length}</p><p className="mt-1 text-[11px] text-muted">Latest {Math.min(payments.length, 60)} shown</p></div>
+        <div className="card-base p-5"><p className="text-[10px] font-bold uppercase tracking-wider text-muted">Payment records</p><p className="mt-1 font-display text-2xl font-extrabold tracking-tight text-ink">{payments.length}</p><p className="mt-1 text-[11px] text-muted">{paymentCount} total · 25 per page</p></div>
         <div className="card-base p-5"><p className="text-[10px] font-bold uppercase tracking-wider text-muted">Wallet movements</p><p className="mt-1 font-display text-2xl font-extrabold tracking-tight text-ink">{walletTx.length}</p><p className="mt-1 text-[11px] text-muted">Credits, debits and adjustments</p></div>
       </div>
 
@@ -85,6 +91,7 @@ export default async function TransactionsPage() {
           )}
         </section>
       </div>
+      <Pagination page={page} pages={Math.max(totalPages(paymentCount), totalPages(walletTxCount))} basePath="/dashboard/transactions" />
     </div>
   );
 }

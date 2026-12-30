@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /** Shared pagination helpers with hard maximum page sizes and cursor encoding for large tables. */
 export interface PageParams {
   page: number;
@@ -18,16 +20,17 @@ export interface PageMeta {
   nextCursor: string | null;
 }
 
+const pageSchema = z.coerce.number().int().min(1).max(1_000_000).catch(1);
+
 export function parsePageParams(
   searchParams: { page?: string; limit?: string },
   options: { defaultLimit?: number; maxLimit?: number } = {}
 ): { page: number; limit: number; skip: number; totalPages: (total: number) => number } {
-  const defaultLimit = options.defaultLimit ?? 25;
+  const defaultLimit = Math.min(100, Math.max(1, options.defaultLimit ?? 25));
   const maxLimit = Math.min(100, Math.max(1, options.maxLimit ?? 100));
-  const rawLimit = Number(searchParams.limit ?? defaultLimit);
-  const limit = Number.isFinite(rawLimit) ? Math.min(maxLimit, Math.max(1, Math.floor(rawLimit))) : defaultLimit;
-  const rawPage = Number(searchParams.page ?? 1);
-  const page = Number.isFinite(rawPage) ? Math.max(1, Math.floor(rawPage)) : 1;
+  const rawLimit = z.coerce.number().int().catch(defaultLimit).parse(searchParams.limit ?? defaultLimit);
+  const limit = Math.min(maxLimit, Math.max(1, rawLimit));
+  const page = pageSchema.parse(searchParams.page ?? 1);
   return { page, limit, skip: (page - 1) * limit, totalPages: (total: number) => Math.max(1, Math.ceil(total / limit)) };
 }
 

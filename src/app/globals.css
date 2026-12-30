@@ -424,6 +424,32 @@ html.theme-transition *::after {
   opacity: 0;
 }
 
+/* Small transitions for existing interactive controls (150-250 ms). Reduced motion turns them off. */
+button,
+[role="tab"],
+[role="switch"],
+.tab-indicator,
+.switch-toggle {
+  transition-duration: 180ms;
+  transition-timing-function: ease;
+}
+
+/* Minimum 44 px touch target on mobile for interactive controls. */
+@media (max-width: 767px) {
+  button:not(.sr-only),
+  [role="button"],
+  [role="tab"],
+  [role="switch"] {
+    min-height: 44px;
+  }
+  a.inline-flex,
+  a.rounded-xl,
+  a.rounded-lg,
+  a.rounded-full {
+    min-height: 44px;
+  }
+}
+
 /* Custom scrollbar */
 @media (min-width: 1024px) {
   ::-webkit-scrollbar {

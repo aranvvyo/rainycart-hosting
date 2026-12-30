@@ -7,6 +7,7 @@ import { SoulixerError, soulixerRequest } from '@/lib/soulixer';
 import { canRevealPasswords, checkServiceOperation, customerSafeError, requiresAdminForPayload, scrubForCustomer, stripProxyFields, findServiceOperation, isSoulixerAdmin, type AccessContext } from '@/lib/soulixer-ops';
 import { orderRequestCreateSchema, validateOperationBody, validateOperationQuery } from '@/lib/soulixer-validation';
 import { createServiceRequest } from '@/lib/soulixer-admin';
+import { logError } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,10 +30,10 @@ function errorResponse(error: unknown, fallback: string, isStaff: boolean) {
     const headers: Record<string, string> = {};
     if (error.status === 429 && error.retryAfter) headers['Retry-After'] = String(error.retryAfter);
     const message = isStaff ? error.message : customerSafeError(error.status);
-    if (!isStaff) console.error('[game-services] upstream error', error.upstreamStatus ?? 'none', error.status);
+    if (!isStaff) logError('game-services.upstream', new Error('upstream provider error'), { upstreamStatus: error.upstreamStatus ?? null, status: error.status });
     return NextResponse.json({ ok: false, error: message }, { status: error.status, headers });
   }
-  console.error('[game-services] request failed', error instanceof Error ? error.message : 'unknown error');
+  logError('game-services.request_failed', error instanceof Error ? error : new Error('unknown error'));
   return fail(isStaff ? fallback : 'This action could not be completed. Try again shortly.', 500);
 }
 

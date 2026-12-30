@@ -57,6 +57,9 @@ export async function provisionOrder(orderId: string): Promise<ProvisionResult> 
   if (!claimed) return { skipped: true };
 
   const services = await prisma.hostingService.findMany({ where: { orderId }, orderBy: { createdAt: 'asc' } });
+  // One supplier read for the whole order instead of a lookup inside the service loop.
+  const supplierRows = await prisma.supplier.findMany();
+  const suppliersById = new Map(supplierRows.map((row) => [row.id, row]));
   const errors: { serviceId: string; message: string; retryable: boolean }[] = [];
   let manualPending = false;
 
@@ -77,11 +80,11 @@ export async function provisionOrder(orderId: string): Promise<ProvisionResult> 
       manualPending = true;
     } else {
       // Supplier adapters: only implemented drivers are called. Unverified drivers never simulate success.
-      const supplier = service.supplierId ? await prisma.supplier.findUnique({ where: { id: service.supplierId } }) : null;
+      const supplier = service.supplierId ? suppliersById.get(service.supplierId) ?? null : null;
       let adapter = getSupplierAdapter(supplier);
       // If the primary supplier cannot run automatically, try its configured fallback supplier.
       if (adapter.mode === 'manual' && supplier?.fallbackSupplierId) {
-        const fallback = await prisma.supplier.findUnique({ where: { id: supplier.fallbackSupplierId } });
+        const fallback = suppliersById.get(supplier.fallbackSupplierId) ?? null;
         if (fallback && fallback.isActive && fallback.autoProvision) {
           const fallbackAdapter = getSupplierAdapter(fallback);
           if (fallbackAdapter.mode === 'automated') adapter = fallbackAdapter;

@@ -4,16 +4,20 @@ import { Badge, PageHeader } from '@/components/ui';
 import { canViewSection, requireAdminPage } from '@/lib/admin';
 import { formatDateTime, relativeTime } from '@/lib/format';
 import { prisma } from '@/lib/prisma';
+import { parsePageParams } from '@/lib/pagination';
+import { Pagination } from '@/components/pagination';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Admin Notifications' };
-
-export default async function AdminNotificationsPage() {
+export default async function AdminNotificationsPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const viewer = await requireAdminPage();
   const allowed = canViewSection(viewer, 'notifications');
-  const [activeUsers, recent] = await Promise.all([
+  const { page: pageParam } = await searchParams;
+  const { page, limit, skip, totalPages } = parsePageParams({ page: pageParam }, { defaultLimit: 25 });
+  const [activeUsers, recent, total] = await Promise.all([
     prisma.user.count({ where: { status: 'ACTIVE' } }),
-    prisma.notification.findMany({ orderBy: { createdAt: 'desc' }, take: 40, include: { user: { select: { name: true, email: true } } } }),
+    prisma.notification.findMany({ orderBy: { createdAt: 'desc' }, skip, take: limit, include: { user: { select: { name: true, email: true } } } }),
+    prisma.notification.count(),
   ]);
   return (
     <div>
@@ -22,7 +26,7 @@ export default async function AdminNotificationsPage() {
         <div className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
           <BroadcastForm audienceCount={activeUsers} />
           <div className="card-base overflow-hidden">
-            <div className="border-b border-line px-5 py-4"><h2 className="font-display text-base font-bold text-ink">Recent notifications</h2><p className="mt-0.5 text-xs text-muted">Latest 40 notifications across all users.</p></div>
+            <div className="border-b border-line px-5 py-4"><h2 className="font-display text-base font-bold text-ink">Recent notifications</h2><p className="mt-0.5 text-xs text-muted">All notifications, 25 per page.</p></div>
             {recent.length === 0 ? <p className="px-5 py-10 text-center text-sm text-muted">No notifications sent yet. Order confirmations, provisioning results and broadcasts appear here.</p> : (
               <div className="max-h-[640px] divide-y divide-line overflow-y-auto">
                 {recent.map((item) => (
@@ -34,6 +38,7 @@ export default async function AdminNotificationsPage() {
                 ))}
               </div>
             )}
+            <Pagination page={page} pages={totalPages(total)} basePath="/admin/notifications" />
           </div>
         </div>
       )}

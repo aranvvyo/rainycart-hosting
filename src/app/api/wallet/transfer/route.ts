@@ -5,6 +5,7 @@ import { audit, fail, getClientIp, ok, rateLimit, tooMany } from '@/lib/http';
 import { notify } from '@/lib/notifications';
 import { prisma } from '@/lib/prisma';
 import { transferWallet, WalletError } from '@/lib/wallet';
+import { logError } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,7 +46,7 @@ export async function POST(request: NextRequest) {
     return ok({ ...result, recipient }, result.duplicate ? 200 : 201);
   } catch (error) {
     if (error instanceof WalletError) return fail(error.message, error.status);
-    console.error('[wallet:transfer]', error);
+    logError("wallet.transfer", error);
     return fail('Could not complete the transfer.', 500);
   }
 }

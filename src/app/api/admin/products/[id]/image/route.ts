@@ -3,6 +3,7 @@ import { can, getCurrentUser, verifyCsrf } from '@/lib/auth';
 import { invalidateCatalogCache } from '@/lib/catalog';
 import { audit, fail, getClientIp, ok, rateLimit, tooMany } from '@/lib/http';
 import { MAX_IMAGE_BYTES, validateImageBytes } from '@/lib/media';
+import { sanitizeImageBytes } from '@/lib/image-sanitize';
 import { prisma } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
@@ -33,10 +34,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   const check = validateImageBytes(bytes);
   if (!check.ok || !check.mime) return fail(check.error ?? 'Only JPEG, PNG and WebP images are accepted.', 422);
 
+  const clean = await sanitizeImageBytes(bytes, check.mime);
   const updatedAt = new Date();
   await prisma.product.update({
     where: { id },
-    data: { imageData: Buffer.from(bytes), imageMime: check.mime, imageUpdatedAt: updatedAt },
+    data: { imageData: Buffer.from(clean.bytes), imageMime: check.mime, imageUpdatedAt: updatedAt },
   });
   await invalidateCatalogCache();
   await audit({ userId: user.id, action: 'product.image_updated', entity: 'Product', entityId: id, metadata: { mime: check.mime, bytes: bytes.length }, ip: getClientIp(request) });

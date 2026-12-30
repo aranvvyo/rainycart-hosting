@@ -117,7 +117,7 @@ export function AvatarUploader({ name, initialUrl }: { name: string; initialUrl:
       <p className="mt-1 text-xs leading-relaxed text-muted">JPEG, PNG or WebP up to 2 MB. Your picture is stored securely and visible only to you and support staff.</p>
       <div className="mt-4 flex flex-wrap items-center gap-4">
         <span className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-line bg-brand-soft text-xl font-extrabold text-brand">
-          {preview ? <img src={preview} alt="Your profile picture" className="h-full w-full object-cover" /> : initials(name)}
+          {preview ? <img src={preview} alt="Your profile picture" width={96} height={96} loading="lazy" decoding="async" className="h-full w-full object-cover" /> : initials(name)}
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           <label className={cn('inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-xl border border-line bg-card px-3.5 text-xs font-bold text-ink transition hover:border-brand/40', busy && 'pointer-events-none opacity-60')}>

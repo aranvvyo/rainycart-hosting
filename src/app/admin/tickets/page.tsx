@@ -5,6 +5,8 @@ import { Badge, EmptyState, PageHeader, StatusBadge } from '@/components/ui';
 import { canViewSection, requireAdminPage } from '@/lib/admin';
 import { relativeTime } from '@/lib/format';
 import { prisma } from '@/lib/prisma';
+import { parsePageParams } from '@/lib/pagination';
+import { Pagination } from '@/components/pagination';
 import { cn } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
@@ -12,14 +14,17 @@ export const metadata: Metadata = { title: 'Admin Support Tickets' };
 
 const FILTERS = ['ALL', 'OPEN', 'PENDING', 'ANSWERED', 'CLOSED'];
 
-export default async function AdminTicketsPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
+export default async function AdminTicketsPage({ searchParams }: { searchParams: Promise<{ status?: string; page?: string }> }) {
   const viewer = await requireAdminPage();
   if (!canViewSection(viewer, 'tickets')) return <div className="card-base"><EmptyState icon={LifeBuoy} title="No access" description="Your role does not include tickets.manage." /></div>;
-  const { status } = await searchParams;
+  const { status, page: pageParam } = await searchParams;
   const filter = status && FILTERS.includes(status) ? status : 'ALL';
-  const [tickets, counts] = await Promise.all([
-    prisma.supportTicket.findMany({ where: filter !== 'ALL' ? { status: filter as 'OPEN' } : {}, orderBy: [{ status: 'asc' }, { updatedAt: 'desc' }], take: 80, include: { user: { select: { name: true, email: true } }, assignedTo: { select: { name: true } }, _count: { select: { messages: true } } } }),
+  const where = filter !== 'ALL' ? { status: filter as 'OPEN' } : {};
+  const { page, limit, skip, totalPages } = parsePageParams({ page: pageParam }, { defaultLimit: 25 });
+  const [tickets, counts, total] = await Promise.all([
+    prisma.supportTicket.findMany({ where, orderBy: [{ status: 'asc' }, { updatedAt: 'desc' }], skip, take: limit, include: { user: { select: { name: true, email: true } }, assignedTo: { select: { name: true } }, _count: { select: { messages: true } } } }),
     prisma.supportTicket.groupBy({ by: ['status'], _count: { _all: true } }),
+    prisma.supportTicket.count({ where }),
   ]);
   const countMap = Object.fromEntries(counts.map((row) => [row.status, row._count._all]));
   return (
@@ -50,6 +55,7 @@ export default async function AdminTicketsPage({ searchParams }: { searchParams:
           ))}
         </div>
       )}
+      <Pagination page={page} pages={totalPages(total)} basePath="/admin/tickets" params={{ status: filter === 'ALL' ? undefined : filter }} />
     </div>
   );
 }

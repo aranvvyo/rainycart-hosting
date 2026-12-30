@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { acceptAdminInvite, AdminTeamError } from '@/lib/admin-team';
 import { fail, getClientIp, isSameOrigin, ok, rateLimit, tooMany } from '@/lib/http';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@/lib/password-policy';
+import { logError } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +19,7 @@ export async function POST(request: NextRequest) {
     return ok({ ...result, redirect: '/staff-login' });
   } catch (error) {
     if (error instanceof AdminTeamError) return fail(error.message, error.status);
-    console.error('[admin-invite-accept]', error);
+    logError("admin.invite.accept", error);
     return fail('Could not accept the invitation. Try again.', 500);
   }
 }

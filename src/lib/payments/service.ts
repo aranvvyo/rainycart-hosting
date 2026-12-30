@@ -124,7 +124,8 @@ function parseFamExpiry(value: string | undefined): Date {
 export async function startPayment(
   user: Pick<AuthUser, 'id' | 'name' | 'email' | 'phone'>,
   orderId: string,
-  gateway: string
+  gateway: string,
+  options: { idempotencyKey?: string | null } = {}
 ): Promise<PaymentInstructions> {
   const order = await prisma.order.findUnique({
     where: { id: orderId },
@@ -151,6 +152,15 @@ export async function startPayment(
   if (gateway === 'famgateway' || gateway === 'nowpayments') {
     const maintenance = await getGatewayMaintenance(gateway as MaintenanceGateway);
     if (maintenance.disabled) throw new PaymentError(CUSTOMER_MAINTENANCE_MESSAGE[gateway as MaintenanceGateway], 503);
+  }
+
+  // Idempotent payment start: a repeated Idempotency-Key returns the original payment instead of creating another provider order.
+  if (options.idempotencyKey) {
+    const existingByKey = await prisma.payment.findUnique({ where: { idempotencyKey: options.idempotencyKey } });
+    if (existingByKey) {
+      if (existingByKey.userId !== user.id || existingByKey.orderId !== order.id) throw new PaymentError('Invalid idempotency key.', 409);
+      return toInstructions(existingByKey, order, null, order.invoice?.invoiceNumber ?? null);
+    }
   }
 
   const existingPending = order.payments.find(
@@ -215,7 +225,14 @@ export async function startPayment(
         upiIntent: providerOrder.upi_intent ?? null,
         rawResponse: JSON.parse(JSON.stringify(providerOrder)) as object,
         expiresAt: parseFamExpiry(providerOrder.expires_at_ist),
+        idempotencyKey: options.idempotencyKey ?? null,
       },
+    }).catch(async (error) => {
+      if (options.idempotencyKey && error && typeof error === 'object' && 'code' in error && (error as { code?: string }).code === 'P2002') {
+        const existing = await prisma.payment.findUnique({ where: { idempotencyKey: options.idempotencyKey } });
+        if (existing) return existing;
+      }
+      throw error;
     });
     await audit({
       userId: user.id,
@@ -274,7 +291,14 @@ export async function startPayment(
         providerCheckoutUrl: invoice.invoice_url,
         rawResponse: JSON.parse(JSON.stringify(invoice)) as object,
         expiresAt: invoice.valid_till ? new Date(invoice.valid_till) : new Date(Date.now() + 60 * 60 * 1000),
+        idempotencyKey: options.idempotencyKey ?? null,
       },
+    }).catch(async (error) => {
+      if (options.idempotencyKey && error && typeof error === 'object' && 'code' in error && (error as { code?: string }).code === 'P2002') {
+        const existing = await prisma.payment.findUnique({ where: { idempotencyKey: options.idempotencyKey } });
+        if (existing) return existing;
+      }
+      throw error;
     });
     await audit({
       userId: user.id,

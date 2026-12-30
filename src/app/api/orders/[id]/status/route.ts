@@ -2,8 +2,10 @@ import { NextRequest, after } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import { fail, ok, rateLimit, tooMany } from '@/lib/http';
 import { prisma } from '@/lib/prisma';
+import { getOwnedOrder } from '@/lib/orders';
 import { reconcileFamPayments } from '@/lib/payments/service';
 import { runJobs } from '@/lib/jobs';
+import { logError } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,8 +16,8 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   const limited = await rateLimit(`order-status:${user.id}:${id}`, 30, 60 * 1000);
   if (!limited.allowed) return tooMany(limited.retryAfter);
 
-  const order = await prisma.order.findUnique({ where: { id }, select: { id: true, userId: true, status: true } });
-  if (!order || order.userId !== user.id) return fail('Order not found.', 404);
+  const order = await getOwnedOrder(id, user.id);
+  if (!order) return fail('Order not found.', 404);
 
   let currentStatus = order.status;
   if (currentStatus === 'PENDING_PAYMENT' || currentStatus === 'FAILED') {
@@ -27,7 +29,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
         try {
           await runJobs({ limit: 2 });
         } catch (error) {
-          console.error('[orders:status] background jobs failed', error);
+          logError("orders.status.background.jobs.failed", error);
         }
       });
     }
@@ -37,7 +39,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
       try {
         await runJobs({ limit: 2 });
       } catch (error) {
-        console.error('[orders:status] background jobs failed', error);
+        logError("orders.status.background.jobs.failed", error);
       }
     });
   }

@@ -254,7 +254,7 @@ export function AppShell({
               )}
             >
               <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-brand-soft text-xs font-extrabold text-brand">
-                {user.avatarUrl ? <img src={user.avatarUrl} alt="" className="h-full w-full object-cover" /> : initials(user.name)}
+                {user.avatarUrl ? <img src={user.avatarUrl} alt="" width={36} height={36} loading="lazy" decoding="async" className="h-full w-full object-cover" /> : initials(user.name)}
               </span>
               {!(collapsed && !mobile) && (
                 <>
@@ -270,7 +270,7 @@ export function AppShell({
             <div>
               <div className="flex items-center gap-3 rounded-xl border border-line bg-card p-2.5">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-brand-soft text-xs font-extrabold text-brand">
-                  {user.avatarUrl ? <img src={user.avatarUrl} alt="" className="h-full w-full object-cover" /> : initials(user.name)}
+                  {user.avatarUrl ? <img src={user.avatarUrl} alt="" width={36} height={36} loading="lazy" decoding="async" className="h-full w-full object-cover" /> : initials(user.name)}
                 </span>
                 {!(collapsed && !mobile) && (
                   <span className="min-w-0 flex-1">

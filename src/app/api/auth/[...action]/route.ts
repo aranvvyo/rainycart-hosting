@@ -168,12 +168,14 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
       }
 
       case 'verify-otp': {
-        const limited = await rateLimit(`verify-otp:${ip}`, 20, 10 * 60 * 1000);
+        const limited = await rateLimit(`verify-otp:${ip}`, 10, 15 * 60 * 1000);
         if (!limited.allowed) return tooMany(limited.retryAfter);
         const parsed = z
           .object({ email: emailSchema, code: z.string().trim().min(4).max(10), purpose: purposeSchema })
           .safeParse(await request.json().catch(() => null));
         if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Enter the 6-digit code from your email.', 422);
+        const accountLimited = await rateLimit(`verify-otp-account:${parsed.data.email}`, 10, 15 * 60 * 1000);
+        if (!accountLimited.allowed) return tooMany(accountLimited.retryAfter);
         const purpose = parsed.data.purpose as OtpPurpose;
         if (purpose !== 'REGISTER' && purpose !== 'EMAIL_VERIFY') {
           return fail('Sign-in codes are no longer used. Sign in with your email and password.', 400);
@@ -226,6 +228,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           .object({ email: emailSchema, purpose: z.enum(OTP_PURPOSES) })
           .safeParse(rawBody);
         if (!parsed.success) return fail('Enter a valid email address.', 422);
+        const accountLimited = await rateLimit(`resend-otp-account:${parsed.data.email}`, 10, 15 * 60 * 1000);
+        if (!accountLimited.allowed) return tooMany(accountLimited.retryAfter);
         const user = await prisma.user.findUnique({ where: { email: parsed.data.email }, include: { role: true } });
         if (!user || user.status === 'SUSPENDED' || user.status === 'BANNED') {
           // Same shape as the normal cooldown response to prevent account enumeration.
@@ -252,8 +256,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           })
           .safeParse(body);
         if (!parsed.success) return fail('Enter your email and password.', 422);
-        const limited = await rateLimit(`login:${ip}:${parsed.data.email}`, 10, 15 * 60 * 1000);
-        if (!limited.allowed) return tooMany(limited.retryAfter);
+        const ipLimited = await rateLimit(`login-ip:${ip}`, 10, 15 * 60 * 1000);
+        if (!ipLimited.allowed) return tooMany(ipLimited.retryAfter);
+        const accountLimited = await rateLimit(`login-account:${parsed.data.email}`, 10, 15 * 60 * 1000);
+        if (!accountLimited.allowed) return tooMany(accountLimited.retryAfter);
         const userAgent = request.headers.get('user-agent');
         // Account lockout applies across IPs so rotating IPs cannot brute-force one account.
         const lockoutRetry = await loginLockoutRetryAfter(parsed.data.email);

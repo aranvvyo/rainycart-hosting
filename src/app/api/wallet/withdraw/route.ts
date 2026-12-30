@@ -6,6 +6,7 @@ import { notifyStaff } from '@/lib/notifications';
 import { requestWithdrawal, WalletError } from '@/lib/wallet';
 import { enqueueEmail } from '@/lib/email-queue';
 import { withdrawalUpdateEmail } from '@/lib/email-templates';
+import { logError } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,7 +55,7 @@ export async function POST(request: NextRequest) {
     return ok(result, 201);
   } catch (error) {
     if (error instanceof WalletError) return fail(error.message, error.status);
-    console.error('[wallet:withdraw]', error);
+    logError("wallet.withdraw", error);
     return fail('Could not submit the withdrawal request.', 500);
   }
 }
