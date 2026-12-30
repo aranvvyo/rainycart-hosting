@@ -316,6 +316,19 @@ async function checkNowPayments(): Promise<DiagnosticTargetResult> {
 
 async function checkEmail(): Promise<DiagnosticTargetResult> {
   const config = getEmailConfig();
+  if (config.provider === 'console') {
+    return targetResult('email', {
+      enabled: true,
+      configured: true,
+      checks: [
+        check(
+          'configuration',
+          'warning',
+          'EMAIL_PROVIDER=console: messages are written to server logs only. No email is sent. Do not use this for public customer email delivery.'
+        ),
+      ],
+    });
+  }
   const apiKey = config.apiKey;
   if (!config.configured || !apiKey) {
     return targetResult('email', {

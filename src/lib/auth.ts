@@ -1,13 +1,14 @@
 import 'server-only';
 import { cookies } from 'next/headers';
 import { cache } from 'react';
-import bcrypt from 'bcryptjs';
-import { hash as argon2Hash, verify as argon2Verify, type Algorithm } from '@node-rs/argon2';
 import type { Role, User } from '@prisma/client';
 import { prisma } from './prisma';
 import { randomToken, sha256, timingSafeEqualString } from './crypto';
 import { isSameOrigin } from './http';
+import { hashPassword, passwordNeedsRehash, verifyPassword } from './password-hash';
 import type { PermissionKey, RoleKey } from './constants';
+
+export { hashPassword, passwordNeedsRehash, verifyPassword };
 
 export const SESSION_COOKIE = 'rc_session';
 const SESSION_DAYS = 30;
@@ -21,34 +22,6 @@ export type SafeUser = Omit<AuthUser, 'passwordHash' | 'twoFactorSecret'>;
 export function toSafeUser(user: AuthUser): SafeUser {
   const { passwordHash: _passwordHash, twoFactorSecret: _twoFactorSecret, ...safe } = user;
   return safe;
-}
-
-const ARGON2_OPTIONS = {
-  algorithm: 2 as Algorithm, // Argon2id
-  memoryCost: 19_456, // 19 MiB, OWASP minimum for Argon2id
-  timeCost: 2,
-  parallelism: 1,
-  outputLen: 32,
-};
-
-/** New passwords use Argon2id. Existing bcrypt hashes stay valid and are upgraded on next login. */
-export async function hashPassword(password: string): Promise<string> {
-  return argon2Hash(password, ARGON2_OPTIONS);
-}
-
-export function passwordNeedsRehash(hash: string): boolean {
-  return !hash.startsWith('$argon2id$');
-}
-
-export async function verifyPassword(password: string, hash: string): Promise<boolean> {
-  if (!hash) return false;
-  try {
-    if (hash.startsWith('$argon2')) return await argon2Verify(hash, password);
-    if (hash.startsWith('$2')) return await bcrypt.compare(password, hash);
-  } catch {
-    return false;
-  }
-  return false;
 }
 
 // Password policy lives in password-policy.ts; re-exported so existing imports keep working.
@@ -138,7 +111,11 @@ export function can(user: AuthUser | null, permission: PermissionKey | string): 
 }
 
 export function canAccessAdmin(user: AuthUser | null): boolean {
-  return Boolean(user && user.role.isStaff && can(user, 'admin.access'));
+  if (!user || !user.role.isStaff) return false;
+  // ADMIN and SUPER_ADMIN always have console access, even when the role's permission rows
+  // were created before the "admin.access" permission existed (init-roles never edits roles).
+  if (user.role.key === 'SUPER_ADMIN' || user.role.key === 'ADMIN') return true;
+  return can(user, 'admin.access');
 }
 
 /** Returns true when a cookie-authenticated mutation came from our own origin. */

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import {
+  canAccessAdmin,
   createSession,
   destroyCurrentSession,
   getCurrentUser,
@@ -270,7 +271,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
             { status: 429, headers: { 'Retry-After': String(lockoutRetry) } }
           );
         }
-        const user = await prisma.user.findUnique({ where: { email: parsed.data.email }, include: { role: true } });
+        const user = await prisma.user.findUnique({
+          where: { email: parsed.data.email },
+          include: { role: { include: { permissions: { include: { permission: true } } } } },
+        });
         const valid = user ? await verifyPassword(parsed.data.password, user.passwordHash) : false;
         if (!user || !valid || (parsed.data.staffOnly && !user.role.isStaff)) {
           await audit({ userId: user?.id ?? null, action: 'auth.login_failed', entity: 'User', entityId: user?.id ?? null, metadata: { staffOnly: Boolean(parsed.data.staffOnly) }, ip });
@@ -304,7 +308,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: now } });
         // Password-only sign-in: create the HTTP-only session directly. No email OTP is sent or required.
         await createSession(user.id, { ip, userAgent, remember: parsed.data.remember !== false });
-        const redirect = user.role.isStaff ? '/admin' : '/dashboard';
+        const redirect = canAccessAdmin(user) ? '/admin' : '/dashboard';
         await recordLoginEvent({ userId: user.id, email: user.email, actor: user.role.isStaff ? 'ADMIN' : 'CUSTOMER', success: true, reason: 'password', ip, userAgent });
         await audit({ userId: user.id, action: 'auth.login', entity: 'User', entityId: user.id, metadata: { staffOnly: Boolean(parsed.data.staffOnly), role: user.role.key, remember: parsed.data.remember !== false }, ip });
         await enqueueEmail({ to: user.email, content: newLoginEmail({ ip, time: now }), idempotencyKey: `login:${user.id}:${Date.now()}` });

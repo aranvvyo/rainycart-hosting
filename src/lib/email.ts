@@ -3,7 +3,7 @@ import { escapeHtml } from './email-templates';
 import { CircuitOpenError, withCircuitBreaker } from './resilience';
 import { log } from './logger';
 
-export type EmailProviderName = 'resend' | 'none';
+export type EmailProviderName = 'resend' | 'console' | 'none';
 
 export type EmailFailureCode =
   | 'not_configured'
@@ -52,9 +52,10 @@ export function getEmailConfig(): EmailConfig {
   const apiKey = (process.env.EMAIL_API_KEY || process.env.RESEND_API_KEY || '').trim();
   const rawFrom = (process.env.EMAIL_FROM || '').trim();
   const isProduction = process.env.NODE_ENV === 'production';
+  const consoleMode = selected === 'console';
   // In production EMAIL_FROM must be set explicitly to a verified sender. The Resend sandbox
   // address is for local testing only and only delivers to the Resend account owner.
-  const from = rawFrom || (isProduction ? '' : 'Swappy Hosting <onboarding@resend.dev>');
+  const from = rawFrom || (isProduction ? (consoleMode ? 'Swappy Hosting <console@localhost>' : '') : 'Swappy Hosting <onboarding@resend.dev>');
   const match = from.match(/<([^>]+)>/);
   const fromAddress = (match ? match[1] : from).trim().toLowerCase();
   const fromDomain = fromAddress.includes('@') ? fromAddress.split('@')[1] ?? '' : '';
@@ -62,13 +63,14 @@ export function getEmailConfig(): EmailConfig {
   const sandboxSender = fromDomain === 'resend.dev';
 
   let reason: string | null = null;
-  if (selected !== 'resend') reason = `EMAIL_PROVIDER is "${selected || 'unset'}", so transactional email is disabled.`;
+  if (consoleMode) reason = null;
+  else if (selected !== 'resend') reason = `EMAIL_PROVIDER is "${selected || 'unset'}", so transactional email is disabled.`;
   else if (!apiKey) reason = 'EMAIL_API_KEY is not configured.';
   else if (!from) reason = 'EMAIL_FROM is not configured. Set it to a sender on a verified Resend domain.';
   else if (!senderValid) reason = 'EMAIL_FROM does not contain a valid sender address.';
 
-  const provider: EmailProviderName = reason ? 'none' : 'resend';
-  return { provider, apiKey: apiKey || null, from, fromAddress, fromDomain, sandboxSender, configured: provider === 'resend', reason };
+  const provider: EmailProviderName = reason ? 'none' : consoleMode ? 'console' : 'resend';
+  return { provider, apiKey: apiKey || null, from, fromAddress, fromDomain, sandboxSender, configured: provider !== 'none', reason };
 }
 
 export function emailConfigured(): boolean {
@@ -269,6 +271,13 @@ async function sendOnce(config: EmailConfig, input: EmailInput): Promise<{ resul
  */
 export async function sendEmail(input: EmailInput): Promise<SendEmailResult> {
   const config = getEmailConfig();
+  if (config.provider === 'console') {
+    // Explicit opt-in (EMAIL_PROVIDER=console): write the message to server logs only.
+    // No email leaves the server. OTP codes in the message appear in these logs.
+    const body = (input.text ?? input.html.replace(/<[^>]+>/g, ' ')).replace(/[ \t]+/g, ' ').trim();
+    console.log(`[email:console] to=${input.to} subject=${JSON.stringify(input.subject)}\n${body}`);
+    return { delivered: true, provider: 'console' };
+  }
   if (!config.configured || !config.apiKey) {
     log('warn', 'email.not_configured', { reason: config.reason ?? 'not_configured' });
     return { delivered: false, provider: 'none', failureType: 'not_configured', error: config.reason ?? 'Email is not configured.' };
