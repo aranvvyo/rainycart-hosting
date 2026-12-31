@@ -8,7 +8,7 @@ import { logError } from '@/lib/logger';
 export const dynamic = 'force-dynamic';
 
 /**
- * One-time initial administrator provisioning from ADMIN_EMAIL / ADMIN_INITIAL_PASSWORD.
+ * One-time initial administrator provisioning from ADMIN_EMAIL / ADMIN_INITIAL_PASSWORD (fallback ADMIN_PASSWORD).
  * The submitted details must match the server environment. Public registration of new
  * administrators is not possible: existing accounts are never recreated or overwritten.
  */

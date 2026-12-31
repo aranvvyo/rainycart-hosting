@@ -1,11 +1,11 @@
 import crypto from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import { hashPassword } from './password-hash';
-import { PASSWORD_MAX_LENGTH } from './password-policy';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from './password-policy';
 
 export const ADMIN_ROLE_KEY = 'SUPER_ADMIN';
-/** The initial password comes from the owner. It may be shorter than the normal 8-character policy. */
-export const ADMIN_INITIAL_PASSWORD_MIN_LENGTH = 6;
+/** The initial password follows the same minimum length as the normal password policy. */
+export const ADMIN_INITIAL_PASSWORD_MIN_LENGTH = PASSWORD_MIN_LENGTH;
 
 type Env = Record<string, string | undefined>;
 
@@ -16,15 +16,16 @@ export type ParsedBootstrapEnv =
 /** Validates required variables before any database connection is opened. */
 export function readBootstrapEnv(env: Env = process.env): ParsedBootstrapEnv {
   const email = (env.ADMIN_EMAIL ?? '').trim().toLowerCase();
-  const password = env.ADMIN_INITIAL_PASSWORD ?? '';
+  // Preferred name is ADMIN_INITIAL_PASSWORD. ADMIN_PASSWORD is accepted as a fallback for older services.
+  const password = env.ADMIN_INITIAL_PASSWORD || env.ADMIN_PASSWORD || '';
   if (!email) return { ok: false, error: 'ADMIN_EMAIL is missing.' };
-  if (!password) return { ok: false, error: 'ADMIN_INITIAL_PASSWORD is missing.' };
+  if (!password) return { ok: false, error: 'ADMIN_INITIAL_PASSWORD (or ADMIN_PASSWORD) is missing.' };
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'ADMIN_EMAIL is not a valid email address.' };
   if (password.length < ADMIN_INITIAL_PASSWORD_MIN_LENGTH) {
-    return { ok: false, error: `ADMIN_INITIAL_PASSWORD must be at least ${ADMIN_INITIAL_PASSWORD_MIN_LENGTH} characters.` };
+    return { ok: false, error: `ADMIN_INITIAL_PASSWORD (or ADMIN_PASSWORD) must be at least ${ADMIN_INITIAL_PASSWORD_MIN_LENGTH} characters.` };
   }
   if (password.length > PASSWORD_MAX_LENGTH) {
-    return { ok: false, error: `ADMIN_INITIAL_PASSWORD must be no more than ${PASSWORD_MAX_LENGTH} characters.` };
+    return { ok: false, error: `ADMIN_INITIAL_PASSWORD (or ADMIN_PASSWORD) must be no more than ${PASSWORD_MAX_LENGTH} characters.` };
   }
   return { ok: true, email, password };
 }
@@ -34,7 +35,7 @@ export type BootstrapResult =
   | { ok: false; error: string; status?: number };
 
 /**
- * Creates one initial SUPER_ADMIN account from ADMIN_EMAIL and ADMIN_INITIAL_PASSWORD.
+ * Creates one initial SUPER_ADMIN account from ADMIN_EMAIL and ADMIN_INITIAL_PASSWORD (fallback ADMIN_PASSWORD).
  * Idempotent and safe to repeat:
  * - It never creates a second row for the same email.
  * - It never changes the password of an existing account.

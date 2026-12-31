@@ -18,7 +18,7 @@ Errors use:
 
 Public auth pages: `/login`, `/signup`, `/forgot-password`, `/reset-password`, `/admin/login`, `/admin/signup`, `/staff/login`, `/staff/signup`, `/staff-invite`. Old paths `/register` and `/staff-login` redirect to the new pages.
 
-- `POST /api/auth/bootstrap-admin` — body `{ "email", "password" }`. One-time initial Super Admin provisioning. The details must match `ADMIN_EMAIL` and `ADMIN_INITIAL_PASSWORD`. Creates the account once with an Argon2id hash; repeats keep the existing account and never change its password. Rate-limited and CSRF-protected.
+- `POST /api/auth/bootstrap-admin` — body `{ "email", "password" }`. One-time initial Super Admin provisioning. The details must match `ADMIN_EMAIL` and `ADMIN_INITIAL_PASSWORD` (fallback `ADMIN_PASSWORD`). The password must be at least 8 characters. Creates the account once with an Argon2id hash; repeats keep the existing account and never change its password. Rate-limited and CSRF-protected.
 - `POST /api/auth/register` — body `{ "name", "email", "password" }`. With signup verification on, creates a `PENDING` account and sends a 6-digit email OTP; no session is created until verification. With `SIGNUP_EMAIL_VERIFICATION_ENABLED=false`, creates an `ACTIVE` account and signs in directly (email stays unverified until confirmed).
 - `POST /api/auth/verify-otp` — body `{ "email", "code", "purpose": "REGISTER" | "EMAIL_VERIFY" }`. Consumes the OTP once. `REGISTER` activates the account and sets the HTTP-only `rc_session` cookie. `LOGIN` codes are no longer accepted.
 - `POST /api/auth/resend-otp` — body `{ "email", "purpose": "REGISTER" }`. Respects the resend cooldown and IP/account rate limits. `LOGIN` codes are no longer accepted.

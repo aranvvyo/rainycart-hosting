@@ -797,8 +797,8 @@ export function AdminSignupForm({ available }: { available: boolean }) {
     event.preventDefault();
     if (busy) return;
     setError(null);
-    if (password.length < 6) {
-      setError('Use at least 6 characters for the initial password.');
+    if (password.length < 8) {
+      setError('Use at least 8 characters for the initial password.');
       return;
     }
     if (password !== confirm) {

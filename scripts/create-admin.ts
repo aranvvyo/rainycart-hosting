@@ -4,6 +4,8 @@
  *   ADMIN_EMAIL=you@example.com ADMIN_INITIAL_PASSWORD='...' npm run admin:create
  *
  * - Reads ADMIN_EMAIL and ADMIN_INITIAL_PASSWORD from environment variables only.
+ *   ADMIN_PASSWORD is accepted as a fallback for older services.
+ * - The password must be at least 8 characters.
  * - Hashes the password with the same Argon2id settings the app uses for login.
  * - Creates one SUPER_ADMIN account: ACTIVE and email verified.
  * - Never overwrites an existing account's password.
