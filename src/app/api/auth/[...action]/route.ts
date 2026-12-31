@@ -70,6 +70,18 @@ function otpDeliveryFailed(result: Awaited<ReturnType<typeof createOtpChallenge>
   return !result.sent && !result.cooldown && !result.devCode;
 }
 
+/** Same response shape as a sent sign-up code, so existing accounts cannot be detected. */
+function neutralSignupOtpResponse() {
+  const config = otpConfig();
+  return {
+    otpRequired: true,
+    sent: true,
+    expiresInSeconds: config.expirySeconds,
+    cooldown: false,
+    retryAfterSeconds: config.resendCooldownSeconds,
+  };
+}
+
 
 export async function POST(request: NextRequest, context: { params: Promise<{ action: string[] }> }) {
   const { action } = await context.params;
@@ -113,7 +125,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
             if (otpDeliveryFailed(otp)) return fail('We could not send your verification code right now. Please try again shortly.', 502);
             return ok({ email: existing.email, ...otpResponse(otp) });
           }
-          return ok({ email: parsed.data.email, otpRequired: true, sent: false, expiresInSeconds: otpConfig().expirySeconds, cooldown: false, retryAfterSeconds: 0 });
+          return ok({ email: parsed.data.email, ...neutralSignupOtpResponse() });
         }
 
         const customerRole = await prisma.role.findUnique({ where: { key: 'CUSTOMER' } });
@@ -144,7 +156,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         } catch (error) {
           // Concurrent duplicate registration: keep the same neutral shape instead of a 500.
           if (error && typeof error === 'object' && 'code' in error && (error as { code?: string }).code === 'P2002') {
-            return ok({ email: parsed.data.email, otpRequired: true, sent: false, expiresInSeconds: otpConfig().expirySeconds, cooldown: false, retryAfterSeconds: 0 });
+            return ok({ email: parsed.data.email, ...neutralSignupOtpResponse() });
           }
           throw error;
         }
