@@ -248,6 +248,30 @@ test('OTP delivery failure: no usable code, no cooldown, Retry succeeds and code
   await setup();
 });
 
+test('console email provider is refused in production so codes are never logged', async () => {
+  await setup();
+  const saved = process.env.NODE_ENV;
+  const originalLog = console.log;
+  const logged: string[] = [];
+  (process.env as Record<string, string | undefined>).NODE_ENV = 'production';
+  process.env.EMAIL_PROVIDER = 'console';
+  const config = emailLib.getEmailConfig();
+  assert.equal(config.provider, 'none', 'console provider must not be active in production');
+  assert.equal(config.configured, false);
+  assert.match(config.reason ?? '', /not allowed in production/i);
+  console.log = (...args: unknown[]) => { logged.push(args.map(String).join(' ')); };
+  try {
+    const result = await emailLib.sendEmail({ to: 'x@example.test', subject: 'Code', html: '<p>123456</p>' });
+    assert.equal(result.delivered, false);
+    assert.equal(result.failureType, 'not_configured');
+    assert.equal(logged.join('\n').includes('123456'), false, 'OTP code must never be written to logs');
+  } finally {
+    console.log = originalLog;
+    (process.env as Record<string, string | undefined>).NODE_ENV = saved;
+    await setup();
+  }
+});
+
 test('OTP pepper: production refuses to hash without OTP_PEPPER or ENCRYPTION_KEY', async () => {
   await setup();
   const otp = await import('../src/lib/otp');

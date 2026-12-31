@@ -52,7 +52,8 @@ export function getEmailConfig(): EmailConfig {
   const apiKey = (process.env.EMAIL_API_KEY || process.env.RESEND_API_KEY || '').trim();
   const rawFrom = (process.env.EMAIL_FROM || '').trim();
   const isProduction = process.env.NODE_ENV === 'production';
-  const consoleMode = selected === 'console';
+  // Console mode writes full email bodies (including OTP codes) to logs, so it is never allowed in production.
+  const consoleMode = selected === 'console' && !isProduction;
   // In production EMAIL_FROM must be set explicitly to a verified sender. The Resend sandbox
   // address is for local testing only and only delivers to the Resend account owner.
   const from = rawFrom || (isProduction ? (consoleMode ? 'Swappy Hosting <console@localhost>' : '') : 'Swappy Hosting <onboarding@resend.dev>');
@@ -63,7 +64,8 @@ export function getEmailConfig(): EmailConfig {
   const sandboxSender = fromDomain === 'resend.dev';
 
   let reason: string | null = null;
-  if (consoleMode) reason = null;
+  if (selected === 'console' && isProduction) reason = 'EMAIL_PROVIDER=console is not allowed in production.';
+  else if (consoleMode) reason = null;
   else if (selected !== 'resend') reason = `EMAIL_PROVIDER is "${selected || 'unset'}", so transactional email is disabled.`;
   else if (!apiKey) reason = 'EMAIL_API_KEY is not configured.';
   else if (!from) reason = 'EMAIL_FROM is not configured. Set it to a sender on a verified Resend domain.';
