@@ -139,16 +139,6 @@ function OtpField({ id, value, onChange, disabled }: { id: string; value: string
   );
 }
 
-function DevOtp({ code }: { code?: string }) {
-  if (!code) return null;
-  return (
-    <Alert type="info">
-      <p className="font-semibold">Development mode: email delivery is not configured.</p>
-      <p className="mt-1">Use this one-time code: <span className="font-mono text-base font-extrabold tracking-widest">{code}</span></p>
-    </Alert>
-  );
-}
-
 function safeNext(next?: string | null): string | null {
   if (!next) return null;
   if (!next.startsWith('/') || next.startsWith('//')) return null;
@@ -323,7 +313,6 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [otp, setOtp] = useState('');
   const [stage, setStage] = useState<'form' | 'otp'>('form');
-  const [devOtp, setDevOtp] = useState<string | undefined>();
   const [info, setInfo] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [cooldown, setCooldown] = useCooldown(0);
@@ -365,14 +354,13 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
           window.location.assign(body.data.redirect || '/dashboard');
           return;
         }
-        if (body.data.otpRequired && body.data.sent === false && !body.data.devOtp) {
+        if (body.data.otpRequired && body.data.sent === false) {
           // Neutral response for an existing account: never reveal whether the email is registered.
           setNotice('If this email is new, check it for next steps. If you already have an account, sign in or reset your password.');
           return;
         }
         setStage('otp');
         setOtp('');
-        setDevOtp(body.data.devOtp);
         setCooldown(Number(body.data.retryAfterSeconds ?? 0));
         setInfo(`We sent a 6-digit verification code to ${email}.`);
         return;
@@ -410,7 +398,6 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
         setError(body?.error || 'Could not resend the code.');
         return;
       }
-      setDevOtp(body.data.devOtp);
       setCooldown(Number(body.data.retryAfterSeconds ?? 0));
       setInfo(body.data.cooldown ? `Please wait ${body.data.retryAfterSeconds ?? 60}s before requesting another code.` : `A new code was sent to ${email}.`);
     } catch {
@@ -426,7 +413,7 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
         title="Verify Your Email"
         subtitle={`Enter the 6-digit code sent to ${email} to activate your Swappy account.`}
         footer={
-          <button type="button" onClick={() => { setStage('form'); setError(null); setDevOtp(undefined); }} className="auth-link inline-flex items-center gap-1">
+          <button type="button" onClick={() => { setStage('form'); setError(null); }} className="auth-link inline-flex items-center gap-1">
             <ArrowLeft className="h-3.5 w-3.5" /> Change details
           </button>
         }
@@ -434,7 +421,6 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
         <form onSubmit={submit} className="space-y-4">
           {error && <Alert>{error}</Alert>}
           {info && !error && <Alert type="info">{info}</Alert>}
-          <DevOtp code={devOtp} />
           <OtpField id="reg-otp" value={otp} onChange={setOtp} disabled={busy} />
           <button type="submit" className="auth-primary" disabled={busy || otp.length !== 6}>
             {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Verifying…</> : <>Verify email and create account <ArrowRight className="h-4 w-4" /></>}
@@ -526,7 +512,7 @@ export function ForgotForm() {
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<{ message: string; devResetUrl?: string } | null>(null);
+  const [result, setResult] = useState<{ message: string } | null>(null);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -562,12 +548,6 @@ export function ForgotForm() {
         {result && (
           <Alert type="success">
             {result.message}
-            {result.devResetUrl && (
-              <>
-                <p className="mt-2 font-semibold">Development mode: email delivery is not configured.</p>
-                <a href={result.devResetUrl} className="auth-link mt-1 inline-block break-all">Open reset link</a>
-              </>
-            )}
           </Alert>
         )}
         <div>
@@ -882,7 +862,7 @@ export function StaffSignupForm() {
   const [roleKey, setRoleKey] = useState('SUPPORT');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<{ email: string; delivered: boolean; devInviteUrl?: string; providerError?: string } | null>(null);
+  const [result, setResult] = useState<{ email: string; delivered: boolean; providerError?: string } | null>(null);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -933,11 +913,6 @@ export function StaffSignupForm() {
             {result.delivered
               ? `Invitation emailed to ${result.email}. It expires in 72 hours.`
               : `Invitation created for ${result.email}. Email was not sent${result.providerError ? ': the email provider did not accept it' : ''}.`}
-            {result.devInviteUrl && (
-              <span className="mt-2 block break-all font-mono text-[11px]">
-                <a href={result.devInviteUrl} className="auth-link">Open one-time invitation link</a>
-              </span>
-            )}
           </Alert>
         )}
         <div>

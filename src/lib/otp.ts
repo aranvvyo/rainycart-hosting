@@ -1,7 +1,7 @@
 import 'server-only';
 import crypto from 'node:crypto';
 import { prisma } from './prisma';
-import { sendEmail, canRevealDevToken } from './email';
+import { sendEmail } from './email';
 import { otpEmail } from './email-templates';
 import { log } from './logger';
 
@@ -60,7 +60,6 @@ export interface CreateOtpResult {
   cooldown: boolean;
   retryAfterSeconds: number;
   expiresInSeconds: number;
-  devCode?: string;
   providerError?: string;
 }
 
@@ -117,12 +116,8 @@ export async function createOtpChallenge(input: {
 
   const mail = otpEmail({ code, purpose: input.purpose, expiresInSeconds: config.expirySeconds });
   const delivery = await sendEmail({ to: email, subject: mail.subject, html: mail.html, text: mail.text });
-  const devFallback = canRevealDevToken();
   if (delivery.delivered) {
     log('info', 'otp.sent', { purpose: input.purpose, userId: input.userId ?? undefined, provider: delivery.provider, messageId: delivery.id });
-  } else if (devFallback) {
-    // Development only: no provider is configured, so the code is returned to the local UI.
-    log('info', 'otp.dev_fallback', { purpose: input.purpose, userId: input.userId ?? undefined });
   } else {
     // Delivery was not confirmed, so invalidate the code and clear the cooldown. A code that
     // never reached the customer must not stay usable or block a retry.
@@ -140,7 +135,6 @@ export async function createOtpChallenge(input: {
     cooldown: false,
     retryAfterSeconds: config.resendCooldownSeconds,
     expiresInSeconds: config.expirySeconds,
-    devCode: canRevealDevToken() ? code : undefined,
     providerError: delivery.delivered ? undefined : delivery.error,
   };
 }

@@ -10,7 +10,6 @@ export function ResendVerificationButton({ compact = false }: { compact?: boolea
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [devOtp, setDevOtp] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const resend = async () => {
@@ -28,7 +27,6 @@ export function ResendVerificationButton({ compact = false }: { compact?: boolea
       } else {
         setSent(true);
         setEmail(body.data.email ?? '');
-        setDevOtp(body.data.devOtp ?? null);
         setMessage('Verification code sent. Check your inbox.');
       }
     } catch (err) {
@@ -67,7 +65,6 @@ export function ResendVerificationButton({ compact = false }: { compact?: boolea
         {message && <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand"><CheckCircle2 className="h-3.5 w-3.5" /> {message}</span>}
         {error && <span className="text-xs font-semibold text-danger">{error}</span>}
       </div>
-      {devOtp && <p className="mt-2 text-xs font-semibold text-info">Development code: <span className="font-mono tracking-widest">{devOtp}</span></p>}
       {sent && (
         <div className="mt-2 flex max-w-xs items-center gap-2">
           <input

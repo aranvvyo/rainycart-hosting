@@ -288,7 +288,7 @@ export function PasswordForm() {
 export function TwoFactorPanel({ enabled, email }: { enabled: boolean; email: string }) {
   const router = useRouter();
   const [step, setStep] = useState<'idle' | 'setup' | 'disable'>('idle');
-  const [setup, setSetup] = useState<{ secret: string; otpauthUrl: string; currentCodePreview?: string } | null>(null);
+  const [setup, setSetup] = useState<{ secret: string; otpauthUrl: string } | null>(null);
   const [token, setToken] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -377,7 +377,6 @@ export function TwoFactorPanel({ enabled, email }: { enabled: boolean; email: st
             <p className="mt-3 text-[10px] font-bold uppercase tracking-wider text-muted">Setup key</p>
             <p className="mt-0.5 break-all font-mono text-sm font-bold tracking-wider text-ink">{setup.secret}</p>
             <a href={setup.otpauthUrl} className="mt-2 inline-block text-[11px] font-bold text-brand underline">Open in authenticator app</a>
-            {setup.currentCodePreview && <p className="mt-2 text-[11px] text-warning">Development mode only — current code: <span className="font-mono font-bold">{setup.currentCodePreview}</span></p>}
           </div>
           <form onSubmit={(event) => void enable(event)} className="flex flex-wrap items-end gap-2">
             <div><label htmlFor="totp-token" className="mb-1.5 block text-xs font-bold text-ink">6-digit code</label><input id="totp-token" className="input-base w-40 font-mono tracking-[0.3em]" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={token} onChange={(event) => setToken(event.target.value.replace(/\D/g, ''))} required /></div>

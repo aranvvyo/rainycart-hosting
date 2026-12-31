@@ -2,7 +2,7 @@ import 'server-only';
 import { prisma } from './prisma';
 import { randomToken, sha256 } from './crypto';
 import { hashPassword, validatePassword } from './auth';
-import { canRevealDevToken, sendEmail } from './email';
+import { sendEmail } from './email';
 import { adminInviteEmail } from './email-templates';
 import { audit } from './http';
 
@@ -83,7 +83,6 @@ export async function createAdminInvite(input: {
     expiresAt: invite.expiresAt,
     delivered: delivery.delivered,
     ...(delivery.delivered ? {} : { providerError: delivery.error }),
-    ...(canRevealDevToken() ? { devInviteUrl: link } : {}),
   };
 }
 

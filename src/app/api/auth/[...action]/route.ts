@@ -15,7 +15,7 @@ import {
 } from '@/lib/auth';
 import { decryptSecret, encryptSecret, randomToken, sha256 } from '@/lib/crypto';
 import { audit, fail, getClientIp, isSameOrigin, ok, rateLimit, tooMany } from '@/lib/http';
-import { canRevealDevToken, sendEmail } from '@/lib/email';
+import { sendEmail } from '@/lib/email';
 import { newLoginEmail, passwordChangedEmail, passwordResetEmail, welcomeEmail } from '@/lib/email-templates';
 import { enqueueEmail } from '@/lib/email-queue';
 import { createOtpChallenge, otpConfig, verifyOtpChallenge, type OtpPurpose } from '@/lib/otp';
@@ -61,13 +61,12 @@ function otpResponse(result: Awaited<ReturnType<typeof createOtpChallenge>>) {
     expiresInSeconds: result.expiresInSeconds,
     cooldown: result.cooldown,
     retryAfterSeconds: result.retryAfterSeconds,
-    ...(result.devCode ? { devOtp: result.devCode } : {}),
   };
 }
 
-/** Email was not delivered and no development fallback code exists. */
+/** Email was not delivered. A code is never returned to the client. */
 function otpDeliveryFailed(result: Awaited<ReturnType<typeof createOtpChallenge>>): boolean {
-  return !result.sent && !result.cooldown && !result.devCode;
+  return !result.sent && !result.cooldown;
 }
 
 /** Same response shape as a sent sign-up code, so existing accounts cannot be detected. */
@@ -369,7 +368,6 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         const parsed = z.object({ email: emailSchema }).safeParse(body);
         if (!parsed.success) return fail('Enter a valid email address.', 422);
         const user = await prisma.user.findUnique({ where: { email: parsed.data.email } });
-        let devResetUrl: string | undefined;
         if (user && user.status !== 'SUSPENDED' && user.status !== 'BANNED') {
           // A new reset link invalidates older unused reset links for this account.
           await prisma.verificationToken.updateMany({ where: { userId: user.id, type: 'RESET_PASSWORD', usedAt: null }, data: { usedAt: new Date() } });
@@ -377,10 +375,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           const link = `${appUrl(request)}/reset-password?token=${token}`;
           const mail = passwordResetEmail(link);
           const delivery = await sendEmail({ to: user.email, subject: mail.subject, html: mail.html, text: mail.text });
-          if (canRevealDevToken()) devResetUrl = link;
           if (!delivery.delivered) logError('auth.reset_email_not_delivered', new Error(delivery.error ?? 'Email delivery failed'), { reason: delivery.failureType, provider: delivery.provider });
         }
-        return ok({ message: 'If an account exists for that email, a reset link has been sent.', devResetUrl });
+        return ok({ message: 'If an account exists for that email, a reset link has been sent.' });
       }
 
       case 'reset-password': {
@@ -418,7 +415,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         if (!limited.allowed) return tooMany(limited.retryAfter);
         const secret = generateTotpSecret();
         await prisma.user.update({ where: { id: user.id }, data: { twoFactorSecret: encryptSecret(secret) } });
-        return ok({ secret, otpauthUrl: otpauthUrl(user.email, secret), currentCodePreview: canRevealDevToken() ? totpCode(secret) : undefined });
+        return ok({ secret, otpauthUrl: otpauthUrl(user.email, secret) });
       }
 
       case '2fa/enable': {

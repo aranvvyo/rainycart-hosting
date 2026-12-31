@@ -352,10 +352,6 @@ export async function sendTestEmail(to: string, senderName = 'Swappy Hosting'): 
   return sendEmail({ to, subject: mail.subject, html: mail.html, text: mail.text, idempotencyKey: `test-email:${Date.now()}` });
 }
 
-export function canRevealDevToken(): boolean {
-  return !emailConfigured() && process.env.NODE_ENV !== 'production';
-}
-
 export function emailLayout(title: string, body: string, cta?: { label: string; url: string }): string {
   return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:#080B0D;color:#F5F7F4;font-family:Arial,sans-serif;padding:32px">
   <div style="max-width:560px;margin:0 auto;background:#151C18;border:1px solid #243029;border-radius:18px;padding:32px">

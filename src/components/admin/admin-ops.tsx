@@ -20,7 +20,6 @@ export function AdminTeamAdmin({ currentUserId }: { currentUserId: string }) {
   const [data, setData] = useState<TeamData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [invite, setInvite] = useState({ name: '', email: '', roleKey: 'ADMIN' });
-  const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [roleDrafts, setRoleDrafts] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
@@ -38,12 +37,10 @@ export function AdminTeamAdmin({ currentUserId }: { currentUserId: string }) {
   const inviteStaff = (event: React.FormEvent) => {
     event.preventDefault();
     void run('invite', async () => {
-      const result = await adminApi<{ email: string; delivered: boolean; providerError?: string; devInviteUrl?: string }>('admins/invite', 'POST', { name: invite.name.trim(), email: invite.email.trim(), roleKey: invite.roleKey });
+      const result = await adminApi<{ email: string; delivered: boolean; providerError?: string }>('admins/invite', 'POST', { name: invite.name.trim(), email: invite.email.trim(), roleKey: invite.roleKey });
       setInvite({ name: '', email: '', roleKey: invite.roleKey });
-      setInviteLink(result.devInviteUrl ?? null);
       await load();
       if (result.delivered) return `Invitation emailed to ${result.email} and accepted by Resend.`;
-      if (result.devInviteUrl) return `Invitation created for ${result.email}. Email was not sent, so copy the one-time link below.`;
       return `Invitation created for ${result.email}, but Resend did not accept the email${result.providerError ? `: ${result.providerError}` : '.'} Fix email settings, revoke this invite and send it again.`;
     });
   };
@@ -62,12 +59,6 @@ export function AdminTeamAdmin({ currentUserId }: { currentUserId: string }) {
           <div><label className="mb-1 block text-[11px] font-bold text-ink" htmlFor="inv-role">Role *</label><select id="inv-role" className="input-base h-10 text-sm" value={invite.roleKey} onChange={(event) => setInvite({ ...invite, roleKey: event.target.value })}>{data.roles.map((role) => <option key={role.key} value={role.key}>{role.name}</option>)}</select></div>
           <Button type="submit" size="md" disabled={busy !== null}>{busy === 'invite' ? 'Sending…' : <><Mail className="h-4 w-4" /> Send invitation</>}</Button>
         </form>
-        {inviteLink && (
-          <div className="mt-3 rounded-xl border border-brand/30 bg-brand-soft px-3.5 py-3 text-xs">
-            <p className="font-bold text-ink">Development invitation link (shown once):</p>
-            <p className="mt-1 break-all font-mono text-[11px] text-brand">{inviteLink}</p>
-          </div>
-        )}
         <Feedback message={feedback} />
       </div>
 
