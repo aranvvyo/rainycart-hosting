@@ -20,7 +20,8 @@
     "test": "NODE_OPTIONS=--conditions=react-server tsx --test tests/*.test.ts",
     "test:backend": "NODE_OPTIONS=--conditions=react-server tsx --test tests/backend.test.ts",
     "backup": "node scripts/backup-db.mjs",
-    "loadtest": "node scripts/loadtest.mjs"
+    "loadtest": "node scripts/loadtest.mjs",
+    "admin:create": "tsx scripts/create-admin.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
