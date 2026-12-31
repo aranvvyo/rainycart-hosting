@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return fail('Check the form and try again.', 422);
   try {
     const result = await acceptAdminInvite({ token: parsed.data.token, password: parsed.data.password, ip });
-    return ok({ ...result, redirect: '/staff-login' });
+    return ok({ ...result, redirect: '/staff/login' });
   } catch (error) {
     if (error instanceof AdminTeamError) return fail(error.message, error.status);
     logError("admin.invite.accept", error);

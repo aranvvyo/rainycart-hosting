@@ -276,7 +276,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           include: { role: { include: { permissions: { include: { permission: true } } } } },
         });
         const valid = user ? await verifyPassword(parsed.data.password, user.passwordHash) : false;
-        if (!user || !valid || (parsed.data.staffOnly && !user.role.isStaff)) {
+        const staffAllowed = Boolean(user && canAccessAdmin(user));
+        if (!user || !valid || (parsed.data.staffOnly && !staffAllowed)) {
           await audit({ userId: user?.id ?? null, action: 'auth.login_failed', entity: 'User', entityId: user?.id ?? null, metadata: { staffOnly: Boolean(parsed.data.staffOnly) }, ip });
           await recordLoginEvent({ userId: user?.id ?? null, email: parsed.data.email, actor: user?.role.isStaff ? 'ADMIN' : 'CUSTOMER', success: false, reason: parsed.data.staffOnly && user && valid ? 'not_staff' : 'invalid_credentials', ip, userAgent });
           return fail('Email or password is incorrect.', 401);

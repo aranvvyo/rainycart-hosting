@@ -145,7 +145,7 @@ export function PublicNav({
               <Link href="/login" onClick={() => setOpen(false)} className={buttonClass('secondary', 'lg')}>
                 Sign in
               </Link>
-              <Link href="/register" onClick={() => setOpen(false)} className={buttonClass('primary', 'lg')}>
+              <Link href="/signup" onClick={() => setOpen(false)} className={buttonClass('primary', 'lg')}>
                 Get started
               </Link>
             </div>

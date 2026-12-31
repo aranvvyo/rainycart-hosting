@@ -29,7 +29,7 @@ const COLUMNS: { title: string; links: { label: string; href: string }[] }[] = [
     title: 'Account',
     links: [
       { label: 'Sign in', href: '/login' },
-      { label: 'Create account', href: '/register' },
+      { label: 'Create account', href: '/signup' },
       { label: 'Customer dashboard', href: '/dashboard' },
       { label: 'Support tickets', href: '/dashboard/tickets' },
       { label: 'Affiliate program', href: '/dashboard/affiliates' },

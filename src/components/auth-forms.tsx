@@ -157,7 +157,7 @@ function safeNext(next?: string | null): string | null {
 
 /* --------------------------------- LOGIN ---------------------------------- */
 
-export function LoginForm({ next, mode = 'customer', registered = false }: { next?: string | null; mode?: 'customer' | 'admin'; registered?: boolean }) {
+export function LoginForm({ next, mode = 'customer', registered = false }: { next?: string | null; mode?: 'customer' | 'admin' | 'staff'; registered?: boolean }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(true);
@@ -166,7 +166,8 @@ export function LoginForm({ next, mode = 'customer', registered = false }: { nex
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const target = safeNext(next);
-  const isAdmin = mode === 'admin';
+  const isAdmin = mode !== 'customer';
+  const isStaffPortal = mode === 'staff';
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -201,25 +202,39 @@ export function LoginForm({ next, mode = 'customer', registered = false }: { nex
 
   return (
     <AuthCard
-      title={isAdmin ? 'Admin Sign In' : 'Welcome Back'}
-      subtitle={isAdmin ? 'Restricted staff access. Use your administrator email and password.' : 'Sign in with your account to explore our future ecosystem.'}
+      title={isStaffPortal ? 'Staff Sign In' : isAdmin ? 'Admin Sign In' : 'Welcome Back'}
+      subtitle={
+        isStaffPortal
+          ? 'Staff portal access. Use the email and password from your staff invitation.'
+          : isAdmin
+            ? 'Restricted administrator access. Use your administrator email and password.'
+            : 'Sign in with your account to explore our future ecosystem.'
+      }
       footer={
         isAdmin ? (
           <>
-            Customer account?{' '}
-            <Link href="/login" className="auth-link">Use customer sign in</Link>
+            <span className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5">
+              <Link href="/login" className="auth-link">Customer sign in</Link>
+              <Link href={isStaffPortal ? '/admin/login' : '/staff/login'} className="auth-link">{isStaffPortal ? 'Admin sign in' : 'Staff sign in'}</Link>
+              <Link href={isStaffPortal ? '/staff/signup' : '/admin/signup'} className="auth-link">{isStaffPortal ? 'Staff setup' : 'Admin signup'}</Link>
+            </span>
           </>
         ) : (
           <>
             Don&apos;t have an account yet?{' '}
-            <Link href={`/register${target ? `?next=${encodeURIComponent(target)}` : ''}`} className="auth-link">Sign Up</Link>
+            <Link href={`/signup${target ? `?next=${encodeURIComponent(target)}` : ''}`} className="auth-link">Sign Up</Link>
+            <span className="mt-2 block text-[11px] text-muted">
+              Administrator or staff?{' '}
+              <Link href="/admin/login" className="auth-link">Admin</Link> ·{' '}
+              <Link href="/staff/login" className="auth-link">Staff</Link>
+            </span>
           </>
         )
       }
     >
       {isAdmin && (
         <div className="mb-5 flex items-center gap-2 rounded-2xl border border-brand/25 bg-brand-soft/70 px-3.5 py-2.5 text-xs font-semibold text-brand">
-          <ShieldCheck className="h-4 w-4 shrink-0" /> Administrator console · restricted access
+          <ShieldCheck className="h-4 w-4 shrink-0" /> {isStaffPortal ? 'Staff portal · restricted access' : 'Administrator console · restricted access'}
         </div>
       )}
       {registered && !error && (
@@ -447,6 +462,11 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
         <>
           Already have an account?{' '}
           <Link href={`/login${target ? `?next=${encodeURIComponent(target)}` : ''}`} className="auth-link">Sign In</Link>
+          <span className="mt-2 block text-[11px] text-muted">
+            Administrator or staff?{' '}
+            <Link href="/admin/login" className="auth-link">Admin</Link> ·{' '}
+            <Link href="/staff/login" className="auth-link">Staff</Link>
+          </span>
         </>
       }
     >
@@ -707,6 +727,244 @@ export function VerifyForm({ token }: { token?: string | null }) {
           Go to Sign In
         </Link>
       </div>
+    </AuthCard>
+  );
+}
+
+/* --------------------------- SHARED NOTICE CARD --------------------------- */
+
+export function AuthNoticeCard({
+  title,
+  subtitle,
+  tone = 'info',
+  message,
+  primaryHref,
+  primaryLabel,
+  secondaryHref,
+  secondaryLabel,
+}: {
+  title: string;
+  subtitle: ReactNode;
+  tone?: 'info' | 'error' | 'success';
+  message: ReactNode;
+  primaryHref: string;
+  primaryLabel: string;
+  secondaryHref?: string;
+  secondaryLabel?: string;
+}) {
+  return (
+    <AuthCard title={title} subtitle={subtitle}>
+      <Alert type={tone}>{message}</Alert>
+      <div className="mt-5 flex flex-col gap-2.5">
+        <Link href={primaryHref} className="auth-primary">
+          {primaryLabel} <ArrowRight className="h-4 w-4" />
+        </Link>
+        {secondaryHref && secondaryLabel && (
+          <Link href={secondaryHref} className="inline-flex h-12 w-full items-center justify-center rounded-[14px] border border-line bg-card text-sm font-bold text-ink transition hover:border-brand/40 hover:bg-elevated">
+            {secondaryLabel}
+          </Link>
+        )}
+      </div>
+    </AuthCard>
+  );
+}
+
+/* --------------------------- ADMIN SIGN UP -------------------------------- */
+
+export function AdminSignupForm({ available }: { available: boolean }) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!available) {
+    return (
+      <AuthNoticeCard
+        title="Admin Sign Up"
+        subtitle="Administrator accounts are protected and never created through public registration."
+        tone="info"
+        message="Initial administrator setup is already complete or not configured. Sign in with your administrator account, or ask a Super Admin for a one-time invitation."
+        primaryHref="/admin/login"
+        primaryLabel="Administrator sign in"
+        secondaryHref="/staff/signup"
+        secondaryLabel="Staff account setup"
+      />
+    );
+  }
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    setError(null);
+    if (password.length < 6) {
+      setError('Use at least 6 characters for the initial password.');
+      return;
+    }
+    if (password !== confirm) {
+      setError('The two passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const response = await fetch('/api/auth/bootstrap-admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok || !body?.ok) {
+        setError(body?.error || 'Could not provision the administrator account.');
+        return;
+      }
+      window.location.assign(body.data?.redirect || '/admin/login?registered=1');
+    } catch {
+      setError('Could not reach the server. Check your connection and try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AuthCard
+      title="Initial Admin Setup"
+      subtitle="Provision the primary administrator from the secure server configuration."
+      footer={
+        <span className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5">
+          <Link href="/admin/login" className="auth-link">Admin sign in</Link>
+          <Link href="/staff/signup" className="auth-link">Staff setup</Link>
+          <Link href="/login" className="auth-link">Customer sign in</Link>
+        </span>
+      }
+    >
+      <div className="mb-5 flex items-center gap-2 rounded-2xl border border-brand/25 bg-brand-soft/70 px-3.5 py-2.5 text-xs font-semibold text-brand">
+        <ShieldCheck className="h-4 w-4 shrink-0" /> One-time administrator provisioning · server controlled
+      </div>
+      <form onSubmit={submit} className="space-y-4">
+        {error && <Alert>{error}</Alert>}
+        <Alert type="info">Use the email and initial password configured by the site owner. The password is stored only as a secure hash. Change it after your first sign-in from Admin → Password &amp; security.</Alert>
+        <div>
+          <label className="auth-label" htmlFor="admin-signup-email">Administrator email</label>
+          <div className="auth-field relative">
+            <InputIcon icon={Mail} />
+            <input id="admin-signup-email" type="email" className="auth-input auth-input-icon" placeholder="Enter the configured admin email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required disabled={busy} />
+          </div>
+        </div>
+        <div>
+          <label className="auth-label" htmlFor="admin-signup-password">Initial password</label>
+          <PasswordInput id="admin-signup-password" value={password} onChange={setPassword} autoComplete="new-password" placeholder="Enter the initial password" disabled={busy} />
+        </div>
+        <div>
+          <label className="auth-label" htmlFor="admin-signup-confirm">Confirm password</label>
+          <PasswordInput id="admin-signup-confirm" value={confirm} onChange={setConfirm} placeholder="Re-enter the initial password" autoComplete="new-password" disabled={busy} />
+          {confirm && confirm !== password && <p className="mt-1.5 text-[11px] text-rose-600 dark:text-rose-300">Passwords do not match.</p>}
+        </div>
+        <button type="submit" className="auth-primary" disabled={busy || !email || !password || !confirm}>
+          {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Provisioning…</> : <><ShieldCheck className="h-4 w-4" /> Provision Administrator <ArrowRight className="h-4 w-4" /></>}
+        </button>
+      </form>
+    </AuthCard>
+  );
+}
+
+/* --------------------------- STAFF SIGN UP -------------------------------- */
+
+const STAFF_SIGNUP_ROLES = [
+  { key: 'SUPPORT', name: 'Support staff' },
+  { key: 'BILLING', name: 'Billing staff' },
+  { key: 'ADMIN', name: 'Administrator' },
+  { key: 'SUPER_ADMIN', name: 'Super Admin' },
+] as const;
+
+export function StaffSignupForm() {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [roleKey, setRoleKey] = useState('SUPPORT');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{ email: string; delivered: boolean; devInviteUrl?: string; providerError?: string } | null>(null);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    setResult(null);
+    try {
+      const response = await fetch('/api/admin/admins/invite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim(), email: email.trim(), roleKey }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok || !body?.ok) {
+        setError(body?.error || 'Could not create the staff invitation.');
+        return;
+      }
+      setResult(body.data);
+      setName('');
+      setEmail('');
+    } catch {
+      setError('Could not reach the server. Check your connection and try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AuthCard
+      title="Create Staff Account"
+      subtitle="Send a one-time invitation. The staff member sets their own password on the secure acceptance page."
+      footer={
+        <span className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5">
+          <Link href="/admin/team" className="auth-link">Team &amp; access</Link>
+          <Link href="/staff/login" className="auth-link">Staff sign in</Link>
+          <Link href="/admin/login" className="auth-link">Admin sign in</Link>
+        </span>
+      }
+    >
+      <div className="mb-5 flex items-center gap-2 rounded-2xl border border-brand/25 bg-brand-soft/70 px-3.5 py-2.5 text-xs font-semibold text-brand">
+        <ShieldCheck className="h-4 w-4 shrink-0" /> Restricted to authorized Super Admins
+      </div>
+      <form onSubmit={submit} className="space-y-4">
+        {error && <Alert>{error}</Alert>}
+        {result && (
+          <Alert type={result.delivered ? 'success' : 'info'}>
+            {result.delivered
+              ? `Invitation emailed to ${result.email}. It expires in 72 hours.`
+              : `Invitation created for ${result.email}. Email was not sent${result.providerError ? ': the email provider did not accept it' : ''}.`}
+            {result.devInviteUrl && (
+              <span className="mt-2 block break-all font-mono text-[11px]">
+                <a href={result.devInviteUrl} className="auth-link">Open one-time invitation link</a>
+              </span>
+            )}
+          </Alert>
+        )}
+        <div>
+          <label className="auth-label" htmlFor="staff-signup-name">Full name</label>
+          <div className="auth-field relative">
+            <InputIcon icon={User} />
+            <input id="staff-signup-name" className="auth-input auth-input-icon" placeholder="Enter the staff member's full name" value={name} onChange={(event) => setName(event.target.value)} autoComplete="off" minLength={2} maxLength={100} required disabled={busy} />
+          </div>
+        </div>
+        <div>
+          <label className="auth-label" htmlFor="staff-signup-email">Work email</label>
+          <div className="auth-field relative">
+            <InputIcon icon={Mail} />
+            <input id="staff-signup-email" type="email" className="auth-input auth-input-icon" placeholder="Enter the staff member's email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="off" required disabled={busy} />
+          </div>
+        </div>
+        <div>
+          <label className="auth-label" htmlFor="staff-signup-role">Role</label>
+          <select id="staff-signup-role" className="auth-input" value={roleKey} onChange={(event) => setRoleKey(event.target.value)} disabled={busy}>
+            {STAFF_SIGNUP_ROLES.map((role) => <option key={role.key} value={role.key}>{role.name}</option>)}
+          </select>
+          <p className="mt-2 text-[11px] text-muted">Permissions follow the selected role. You can change the role or suspend the account later in Team &amp; access.</p>
+        </div>
+        <button type="submit" className="auth-primary" disabled={busy || name.trim().length < 2 || !email}>
+          {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Sending invitation…</> : <><UserPlus className="h-4 w-4" /> Send Staff Invitation <ArrowRight className="h-4 w-4" /></>}
+        </button>
+      </form>
     </AuthCard>
   );
 }

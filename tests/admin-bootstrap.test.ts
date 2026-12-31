@@ -15,6 +15,7 @@ if (process.env.TEST_DATABASE_URL) process.env.DATABASE_URL = process.env.TEST_D
 
 const RUN = `admin-bootstrap-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
 const email = `${RUN}@example.test`;
+const customerEmail = `${RUN}-customer@example.test`;
 const tsxBin = path.join(process.cwd(), 'node_modules', '.bin', 'tsx');
 const scriptPath = path.join(process.cwd(), 'scripts', 'create-admin.ts');
 let prisma: typeof import('../src/lib/prisma').prisma | undefined;
@@ -23,7 +24,7 @@ function runScript(extraEnv: Record<string, string | undefined>) {
   const env: Record<string, string | undefined> = { ...process.env };
   // Never inherit admin credentials from the shell or .env.
   delete env.ADMIN_EMAIL;
-  delete env.ADMIN_PASSWORD;
+  delete env.ADMIN_INITIAL_PASSWORD;
   if (process.env.DATABASE_URL) env.DATABASE_URL = process.env.DATABASE_URL;
   for (const [key, value] of Object.entries(extraEnv)) {
     if (value === undefined) delete env[key];
@@ -34,17 +35,18 @@ function runScript(extraEnv: Record<string, string | undefined>) {
 
 after(async () => {
   if (!prisma) return;
-  await prisma.user.deleteMany({ where: { email } }).catch(() => null);
+  await prisma.user.deleteMany({ where: { email: { in: [email, customerEmail] } } }).catch(() => null);
   await prisma.$disconnect().catch(() => null);
 });
 
-test('create-admin rejects missing or short credentials and never prints the password', () => {
-  const longPassword = `S3cret!Long-${crypto.randomBytes(4).toString('hex')}`;
-  const shortPassword = 'Sh0rt!7';
+test('create-admin rejects missing or invalid credentials and never prints the password', () => {
+  const password = `S3cret!Long-${crypto.randomBytes(4).toString('hex')}`;
+  const shortPassword = 'short';
   const cases = [
-    { name: 'missing email', env: { ADMIN_EMAIL: undefined, ADMIN_PASSWORD: longPassword }, expected: /ADMIN_EMAIL is missing/ },
-    { name: 'missing password', env: { ADMIN_EMAIL: email, ADMIN_PASSWORD: undefined }, expected: /ADMIN_PASSWORD is missing/ },
-    { name: 'short password', env: { ADMIN_EMAIL: email, ADMIN_PASSWORD: shortPassword }, expected: /at least 8 characters/ },
+    { name: 'missing email', env: { ADMIN_EMAIL: undefined, ADMIN_INITIAL_PASSWORD: password }, expected: /ADMIN_EMAIL is missing/ },
+    { name: 'missing password', env: { ADMIN_EMAIL: email, ADMIN_INITIAL_PASSWORD: undefined }, expected: /ADMIN_INITIAL_PASSWORD is missing/ },
+    { name: 'short password', env: { ADMIN_EMAIL: email, ADMIN_INITIAL_PASSWORD: shortPassword }, expected: /at least 6 characters/ },
+    { name: 'invalid email', env: { ADMIN_EMAIL: 'not-an-email', ADMIN_INITIAL_PASSWORD: password }, expected: /not a valid email/ },
   ];
   for (const entry of cases) {
     const result = runScript(entry.env);
@@ -53,25 +55,27 @@ test('create-admin rejects missing or short credentials and never prints the pas
     assert.match(output, /Admin bootstrap failed/, `${entry.name}: must print a failure message`);
     assert.match(output, entry.expected, `${entry.name}: failure reason must be clear`);
     assert.equal(output.includes(shortPassword), false, `${entry.name}: short password must never be printed`);
-    assert.equal(output.includes(longPassword), false, `${entry.name}: password must never be printed`);
+    assert.equal(output.includes(password), false, `${entry.name}: password must never be printed`);
     assert.equal(output.includes(email), false, `${entry.name}: email must not be printed`);
     assert.doesNotMatch(output, /Admin bootstrap succeeded/, `${entry.name}: must not report success`);
   }
 });
 
-test('create-admin upserts one ACTIVE verified SUPER_ADMIN with the app Argon2id hash and is idempotent', async () => {
+test('create-admin creates one ACTIVE verified SUPER_ADMIN with Argon2id and keeps an existing password', async () => {
   prisma = (await import('../src/lib/prisma')).prisma;
   await prisma.role.upsert({
     where: { key: 'SUPER_ADMIN' },
     create: { key: 'SUPER_ADMIN', name: 'Super Admin', isStaff: true },
-    update: {},
+    update: { isStaff: true },
   });
 
-  const password1 = `Adm!nPass1-${crypto.randomBytes(4).toString('hex')}`;
-  const first = runScript({ ADMIN_EMAIL: email, ADMIN_PASSWORD: password1 });
+  // Six characters is accepted because the owner's initial password may be short.
+  const password1 = 'swappy';
+  const first = runScript({ ADMIN_EMAIL: email, ADMIN_INITIAL_PASSWORD: password1 });
   const output1 = `${first.stdout ?? ''}\n${first.stderr ?? ''}`;
   assert.equal(first.status, 0, output1);
   assert.match(output1, /Admin bootstrap succeeded/);
+  assert.match(output1, /initial administrator created/);
   assert.equal(output1.includes(password1), false, 'first run output must not contain the password');
   assert.equal(output1.includes(email), false, 'first run output must not contain the email');
 
@@ -88,27 +92,52 @@ test('create-admin upserts one ACTIVE verified SUPER_ADMIN with the app Argon2id
   const appHash = await hashPassword(password1);
   assert.equal(appHash.split('$').slice(1, 4).join('$'), created.passwordHash.split('$').slice(1, 4).join('$'), 'hash parameters must match the app');
 
-  // Run again with a different password and an uppercase email: still one row, same user id.
+  // Re-run with a different password and an uppercase email: still one row, same hash, password unchanged.
   const password2 = `Adm!nPass2-${crypto.randomBytes(4).toString('hex')}`;
-  const second = runScript({ ADMIN_EMAIL: email.toUpperCase(), ADMIN_PASSWORD: password2 });
+  const second = runScript({ ADMIN_EMAIL: email.toUpperCase(), ADMIN_INITIAL_PASSWORD: password2 });
   const output2 = `${second.stdout ?? ''}\n${second.stderr ?? ''}`;
   assert.equal(second.status, 0, output2);
   assert.match(output2, /Admin bootstrap succeeded/);
+  assert.match(output2, /password was not changed/);
   assert.equal(output2.includes(password2), false, 'second run output must not contain the password');
   assert.equal(output2.includes(email.toUpperCase()), false, 'second run output must not contain the email');
 
   const rows = await prisma.user.findMany({ where: { email: { equals: email, mode: 'insensitive' } } });
   assert.equal(rows.length, 1, 'repeated runs must not create duplicate users');
-  assert.equal(rows[0].id, created.id, 'repeated runs must update the same user row');
-  assert.equal(await verifyPassword(password2, rows[0].passwordHash), true, 'new password must replace the hash');
-  assert.equal(await verifyPassword(password1, rows[0].passwordHash), false, 'old password must not verify');
+  assert.equal(rows[0].id, created.id, 'repeated runs must reuse the same user row');
+  assert.equal(rows[0].passwordHash, created.passwordHash, 'existing password hash must not be overwritten');
+  assert.equal(await verifyPassword(password1, rows[0].passwordHash), true, 'original password must still work');
+  assert.equal(await verifyPassword(password2, rows[0].passwordHash), false, 'new environment password must not replace the existing hash');
 });
 
-test('create-admin refuses invalid email before touching the database', () => {
-  const password = `Adm!nPass3-${crypto.randomBytes(4).toString('hex')}`;
-  const result = runScript({ ADMIN_EMAIL: 'not-an-email', ADMIN_PASSWORD: password });
-  assert.notEqual(result.status, 0);
+test('create-admin refuses to convert an existing customer account into an administrator', async () => {
+  prisma = (await import('../src/lib/prisma')).prisma;
+  const customerRole = await prisma.role.upsert({
+    where: { key: 'CUSTOMER' },
+    create: { key: 'CUSTOMER', name: 'Customer', isStaff: false },
+    update: { isStaff: false },
+  });
+  const { hashPassword, verifyPassword } = await import('../src/lib/password-hash');
+  const originalHash = await hashPassword('customer-original-password');
+  const customer = await prisma.user.create({
+    data: { name: 'Existing Customer', email: customerEmail, passwordHash: originalHash, roleId: customerRole.id, status: 'ACTIVE' },
+  });
+  const result = runScript({ ADMIN_EMAIL: customerEmail, ADMIN_INITIAL_PASSWORD: 'swappy' });
   const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
-  assert.match(output, /ADMIN_EMAIL is not a valid email address/);
-  assert.equal(output.includes(password), false);
+  assert.notEqual(result.status, 0, 'must refuse to promote the customer');
+  assert.match(output, /belongs to a customer account/);
+  const fresh = await prisma.user.findUniqueOrThrow({ where: { id: customer.id }, include: { role: true } });
+  assert.equal(fresh.role.key, 'CUSTOMER');
+  assert.equal(fresh.passwordHash, originalHash);
+  assert.equal(await verifyPassword('customer-original-password', fresh.passwordHash), true);
+  assert.equal(output.includes('swappy'), false);
+});
+
+test('configured admin details match in constant time and fail when env is missing', async () => {
+  const { matchesConfiguredAdmin } = await import('../src/lib/admin-bootstrap');
+  const env = { ADMIN_EMAIL: 'Owner@Example.com', ADMIN_INITIAL_PASSWORD: 'swappy' };
+  assert.equal(matchesConfiguredAdmin({ email: ' owner@example.com ', password: 'swappy' }, env), true);
+  assert.equal(matchesConfiguredAdmin({ email: 'owner@example.com', password: 'wrong' }, env), false);
+  assert.equal(matchesConfiguredAdmin({ email: 'other@example.com', password: 'swappy' }, env), false);
+  assert.equal(matchesConfiguredAdmin({ email: 'owner@example.com', password: 'swappy' }, {}), false);
 });

@@ -140,6 +140,24 @@ test('admin invitation acceptance: 8-character password accepted, expired and du
   await prisma.adminInvite.deleteMany({ where: { email: { startsWith: RUN } } });
 });
 
+test('session expiration is enforced by the server session resolver', async () => {
+  await setup();
+  const { randomToken, sha256 } = await import('../src/lib/crypto');
+  const { resolveSessionUser } = await import('../src/lib/auth');
+  const customerRole = await role('CUSTOMER', false);
+  const user = await prisma.user.create({ data: { name: 'Session User', email: `${RUN}-session@example.test`, passwordHash: 'x', roleId: customerRole.id, status: 'ACTIVE' } });
+  userIds.push(user.id);
+
+  const expiredToken = randomToken(32);
+  await prisma.session.create({ data: { userId: user.id, tokenHash: sha256(expiredToken), csrfToken: 'csrf', expiresAt: new Date(Date.now() - 60_000) } });
+  assert.equal(await resolveSessionUser(expiredToken), null, 'an expired session must not authenticate');
+
+  const activeToken = randomToken(32);
+  await prisma.session.create({ data: { userId: user.id, tokenHash: sha256(activeToken), csrfToken: 'csrf', expiresAt: new Date(Date.now() + 60_000) } });
+  assert.equal((await resolveSessionUser(activeToken))?.id, user.id, 'an active session must authenticate');
+  assert.equal(await resolveSessionUser('not-a-real-session-token'), null, 'an unknown session token must not authenticate');
+});
+
 test('password reset tokens: expiry, single use and reuse rejection are enforced by the token store', async () => {
   await setup();
   const { randomToken, sha256 } = await import('../src/lib/crypto');

@@ -457,7 +457,7 @@ export default async function HomePage() {
             </div>
             <div className="mt-4 flex flex-wrap gap-2">
               <ButtonLink href="/dashboard/tickets/new" size="md" className="min-h-[44px]"><LifeBuoy className="h-4 w-4" /> Open a support ticket</ButtonLink>
-              <ButtonLink href="/register" size="md" variant="secondary" className="min-h-[44px]">Create an account</ButtonLink>
+              <ButtonLink href="/signup" size="md" variant="secondary" className="min-h-[44px]">Create an account</ButtonLink>
             </div>
           </div>
         </div>
@@ -532,7 +532,7 @@ export default async function HomePage() {
               <ButtonLink href="/pricing" size="lg" className="min-h-[48px]">
                 <CreditCard className="h-4 w-4" /> Explore Plans
               </ButtonLink>
-              <ButtonLink href="/register" size="lg" variant="secondary" className="min-h-[48px]">
+              <ButtonLink href="/signup" size="lg" variant="secondary" className="min-h-[48px]">
                 Create free account
               </ButtonLink>
             </div>

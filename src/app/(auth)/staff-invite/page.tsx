@@ -10,7 +10,7 @@ export default async function StaffInvitePage({ searchParams }: { searchParams: 
     <div>
       <AdminInviteAcceptForm token={token ?? ''} />
       <p className="mt-4 text-center text-xs text-[#8fa9a8]">
-        Already have access? <Link href="/staff-login" className="auth-link">Administrator sign in</Link>
+        Already have access? <Link href="/staff/login" className="auth-link">Staff sign in</Link>
       </p>
     </div>
   );

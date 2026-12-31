@@ -38,7 +38,7 @@ export const ADMIN_SECTION_PERMISSIONS: Record<string, PermissionKey | null> = {
 /** Guards an admin page. Redirects guests to login and non-staff users to their dashboard. */
 export async function requireAdminPage() {
   const viewer = await getViewer();
-  if (!viewer) redirect('/staff-login?next=/admin');
+  if (!viewer) redirect('/admin/login?next=/admin');
   if (!canAccessAdmin(viewer)) redirect('/dashboard');
   return viewer;
 }

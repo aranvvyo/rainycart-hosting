@@ -57,7 +57,7 @@ export function AdminInviteAcceptForm({ token }: { token: string }) {
           <div className="auth-alert auth-alert-success">
             <ShieldCheck className="h-5 w-5 shrink-0 text-brand" /> Your administrator access is ready.
           </div>
-          <button type="button" className="auth-primary mt-5" onClick={() => window.location.assign('/staff-login')}>
+          <button type="button" className="auth-primary mt-5" onClick={() => window.location.assign('/staff/login')}>
             Continue to Admin Sign In <ArrowRight className="h-4 w-4" />
           </button>
         </div>

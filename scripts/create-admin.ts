@@ -1,84 +1,34 @@
 /**
- * Secure, idempotent admin bootstrap.
+ * Secure, idempotent initial admin provisioning.
  *
- *   ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='...' npm run admin:create
+ *   ADMIN_EMAIL=you@example.com ADMIN_INITIAL_PASSWORD='...' npm run admin:create
  *
- * - Reads ADMIN_EMAIL and ADMIN_PASSWORD from environment variables only.
+ * - Reads ADMIN_EMAIL and ADMIN_INITIAL_PASSWORD from environment variables only.
  * - Hashes the password with the same Argon2id settings the app uses for login.
- * - Upserts exactly one user row: SUPER_ADMIN role, ACTIVE, email verified.
+ * - Creates one SUPER_ADMIN account: ACTIVE and email verified.
+ * - Never overwrites an existing account's password.
  * - Never changes any other user, wallet or customer data.
  * - Never prints the email or password. Output is only success or a failure reason.
- *
- * Safe to run repeatedly. Re-running updates only the same admin user row.
- * Nothing in this script should run against production without the owner's approval.
  */
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PrismaClient } from '@prisma/client';
-import { hashPassword } from '../src/lib/password-hash';
-import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../src/lib/password-policy';
+import { bootstrapInitialAdmin, readBootstrapEnv } from '../src/lib/admin-bootstrap';
 
-export const ADMIN_ROLE_KEY = 'SUPER_ADMIN';
+export { ADMIN_ROLE_KEY, readBootstrapEnv } from '../src/lib/admin-bootstrap';
 
-type Env = Record<string, string | undefined>;
-
-export type ParsedBootstrapEnv =
-  | { ok: true; email: string; password: string }
-  | { ok: false; error: string };
-
-/** Validates required variables before any database connection is opened. */
-export function readBootstrapEnv(env: Env = process.env): ParsedBootstrapEnv {
-  const email = (env.ADMIN_EMAIL ?? '').trim().toLowerCase();
-  const password = env.ADMIN_PASSWORD ?? '';
-  if (!email) return { ok: false, error: 'ADMIN_EMAIL is missing.' };
-  if (!password) return { ok: false, error: 'ADMIN_PASSWORD is missing.' };
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'ADMIN_EMAIL is not a valid email address.' };
-  if (password.length < PASSWORD_MIN_LENGTH) {
-    return { ok: false, error: `ADMIN_PASSWORD must be at least ${PASSWORD_MIN_LENGTH} characters.` };
-  }
-  if (password.length > PASSWORD_MAX_LENGTH) {
-    return { ok: false, error: `ADMIN_PASSWORD must be no more than ${PASSWORD_MAX_LENGTH} characters.` };
-  }
-  return { ok: true, email, password };
-}
-
-export type BootstrapResult = { ok: true } | { ok: false; error: string };
-
-/**
- * Creates or updates one SUPER_ADMIN account. Idempotent: keyed by the lowercased email.
- * Does not touch two-factor settings, sessions, wallets or any other row.
- */
-export async function bootstrapAdmin(env: Env = process.env, options: { prisma?: PrismaClient } = {}): Promise<BootstrapResult> {
+export async function bootstrapAdmin(
+  env: Record<string, string | undefined> = process.env,
+  options: { prisma?: PrismaClient } = {}
+): Promise<{ ok: true; created: boolean; existing: boolean } | { ok: false; error: string }> {
   const parsed = readBootstrapEnv(env);
   if (!parsed.ok) return parsed;
-
   const prisma = options.prisma ?? new PrismaClient();
   const ownsClient = !options.prisma;
   try {
-    const role = await prisma.role.findUnique({ where: { key: ADMIN_ROLE_KEY }, select: { id: true, isStaff: true } });
-    if (!role) return { ok: false, error: 'SUPER_ADMIN role is missing. Run "npm run db:init-roles -- --apply" first.' };
-    if (!role.isStaff) return { ok: false, error: 'SUPER_ADMIN role is not marked as staff. Repair the role before creating the admin.' };
-
-    const passwordHash = await hashPassword(parsed.password);
-    const now = new Date();
-    await prisma.user.upsert({
-      where: { email: parsed.email },
-      create: {
-        name: 'Swappy Admin',
-        email: parsed.email,
-        passwordHash,
-        roleId: role.id,
-        status: 'ACTIVE',
-        emailVerifiedAt: now,
-      },
-      update: {
-        passwordHash,
-        roleId: role.id,
-        status: 'ACTIVE',
-        emailVerifiedAt: now,
-      },
-    });
-    return { ok: true };
+    const result = await bootstrapInitialAdmin(prisma, env);
+    if (!result.ok) return { ok: false, error: result.error };
+    return { ok: true, created: result.created, existing: result.existing };
   } catch {
     // Do not echo database errors: they can contain connection strings or row values.
     return { ok: false, error: 'Database update failed.' };
@@ -93,7 +43,7 @@ if (isMain) {
   bootstrapAdmin()
     .then((result) => {
       if (result.ok) {
-        console.log('Admin bootstrap succeeded.');
+        console.log(result.created ? 'Admin bootstrap succeeded: initial administrator created.' : 'Admin bootstrap succeeded: existing administrator kept; password was not changed.');
       } else {
         console.error(`Admin bootstrap failed: ${result.error}`);
         process.exitCode = 1;
