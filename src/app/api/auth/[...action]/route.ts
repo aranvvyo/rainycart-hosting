@@ -70,6 +70,7 @@ function otpDeliveryFailed(result: Awaited<ReturnType<typeof createOtpChallenge>
   return !result.sent && !result.cooldown && !result.devCode;
 }
 
+
 export async function POST(request: NextRequest, context: { params: Promise<{ action: string[] }> }) {
   const { action } = await context.params;
   const route = action.join('/');
@@ -383,9 +384,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
           return fail('This reset link is invalid or has expired. Request a new one.', 400);
         }
         const passwordHash = await hashPassword(parsed.data.password);
-        const target = await prisma.user.findUnique({ where: { id: row.userId }, select: { email: true, name: true, emailVerifiedAt: true, status: true } });
+        const target = await prisma.user.findUnique({ where: { id: row.userId }, select: { email: true, name: true, status: true } });
+        // A password reset never verifies the email address and never activates a pending account.
+        // The customer must still complete email verification with a correct code.
         await prisma.$transaction([
-          prisma.user.update({ where: { id: row.userId }, data: { passwordHash, ...(target && !target.emailVerifiedAt ? { emailVerifiedAt: new Date() } : {}), ...(target?.status === 'PENDING' ? { status: 'ACTIVE' } : {}) } }),
+          prisma.user.update({ where: { id: row.userId }, data: { passwordHash } }),
           prisma.verificationToken.updateMany({ where: { userId: row.userId, type: 'RESET_PASSWORD', usedAt: null }, data: { usedAt: new Date() } }),
           prisma.session.deleteMany({ where: { userId: row.userId } }),
           prisma.emailOtp.updateMany({ where: { userId: row.userId, consumedAt: null }, data: { consumedAt: new Date() } }),
