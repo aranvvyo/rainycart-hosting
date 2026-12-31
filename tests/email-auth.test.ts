@@ -40,6 +40,7 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
 
 after(async () => {
   globalThis.fetch = originalFetch;
+  emailLib?.__setEmailCaptureForTests(null);
   process.env = { ...originalEnv };
   resilience?.resetBreakers();
   if (prisma) {
@@ -212,27 +213,36 @@ test('OTP delivery failure: no usable code, no cooldown, Retry succeeds and code
   const failed = await otp.createOtpChallenge({ email, purpose: 'REGISTER', ip: '127.0.0.1' });
   assert.equal(failed.sent, false);
   assert.equal(failed.cooldown, false);
-  assert.equal(failed.devCode, undefined);
+  assert.equal(/\b\d{6}\b/.test(JSON.stringify(failed)), false, 'a failed send must not include a code');
   assert.ok(failed.providerError);
   const afterFailure = await prisma.emailOtp.findMany({ where: { email, purpose: 'REGISTER' } });
   assert.equal(afterFailure.length, 1);
   assert.notEqual(afterFailure[0].consumedAt, null, 'failed delivery must invalidate the challenge');
 
   // Immediate retry works (no cooldown from the failed attempt) and uses the Resend API.
-  const captured: { to: string[]; subject: string; html: string; from: string }[] = [];
+  const payloads: { to: string[]; subject: string; html: string; from: string }[] = [];
   globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
     const payload = JSON.parse(String(init?.body));
-    captured.push(payload);
+    payloads.push(payload);
     return jsonResponse({ id: 'email_otp_ok' });
   }) as typeof fetch;
-  const second = await otp.createOtpChallenge({ email, purpose: 'REGISTER', ip: '127.0.0.1' });
+  const captured: { to: string; subject: string; html: string; text?: string }[] = [];
+  emailLib.__setEmailCaptureForTests((mail) => captured.push(mail));
+  let second: Awaited<ReturnType<typeof otp.createOtpChallenge>>;
+  try {
+    second = await otp.createOtpChallenge({ email, purpose: 'REGISTER', ip: '127.0.0.1' });
+  } finally {
+    emailLib.__setEmailCaptureForTests(null);
+  }
   assert.equal(second.sent, true);
   assert.equal(second.cooldown, false);
   assert.equal(second.retryAfterSeconds, otp.otpConfig().resendCooldownSeconds);
-  assert.equal(second.devCode, undefined, 'production-style configured provider must never return the code in the API');
-  assert.equal(captured.length, 1);
-  assert.equal(captured[0].from, 'Swappy Hosting <noreply@verified.test>');
-  assert.deepEqual(captured[0].to, [email]);
+  assert.equal(/\b\d{6}\b/.test(JSON.stringify(second)), false, 'the API result must never include the code');
+  assert.equal(payloads.length, 1);
+  assert.equal(payloads[0].from, 'Swappy Hosting <noreply@verified.test>');
+  assert.deepEqual(payloads[0].to, [email]);
+  assert.equal(captured.length, 1, 'test capture must see the sent email');
+  assert.equal(captured[0].to, email);
   const codeMatch = captured[0].html.match(/>(\d{6})</);
   assert.ok(codeMatch?.[1], 'OTP email must contain the six-digit code');
   const code = codeMatch[1];

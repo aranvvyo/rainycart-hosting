@@ -11,14 +11,58 @@ try {
 
 const RUN = `plt-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
 const originalEnv = { ...process.env };
+const originalFetch = globalThis.fetch;
 
 let prisma: typeof import('../src/lib/prisma').prisma;
+let emailLib: typeof import('../src/lib/email');
+let captured: { to: string; subject: string; html: string; text?: string }[] = [];
+let mailCounter = 0;
 
 async function setup() {
   if (!prisma) prisma = (await import('../src/lib/prisma')).prisma;
+  if (!emailLib) emailLib = await import('../src/lib/email');
+}
+
+/** Points the email sender at a mock Resend endpoint and records every message in the test hook. */
+async function enableMockEmail() {
+  await setup();
+  process.env.EMAIL_PROVIDER = 'resend';
+  process.env.EMAIL_API_KEY = 're_test_secret_key_1234567890';
+  delete process.env.RESEND_API_KEY;
+  process.env.EMAIL_FROM = 'Swappy Hosting <noreply@verified.test>';
+  process.env.EMAIL_API_BASE_URL = 'https://mock.resend.test';
+  process.env.EMAIL_RETRY_BASE_MS = '1';
+  process.env.EMAIL_MAX_ATTEMPTS = '3';
+  process.env.EMAIL_TIMEOUT_MS = '2000';
+  process.env.APP_URL = 'http://localhost:3000';
+  delete (process.env as Record<string, string | undefined>).NODE_ENV;
+  captured = [];
+  emailLib.__setEmailCaptureForTests((mail) => captured.push(mail));
+  globalThis.fetch = (async () => {
+    mailCounter += 1;
+    return new Response(JSON.stringify({ id: `email_test_${mailCounter}` }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }) as typeof fetch;
+}
+
+function codeFromLatestEmail(): string {
+  const mail = captured[captured.length - 1];
+  assert.ok(mail, 'an email must have been sent');
+  const match = mail.html.match(/>(\d{6})</);
+  assert.ok(match?.[1], 'email must contain the six-digit code');
+  return match[1];
+}
+
+function inviteTokenFromLatestEmail(): string {
+  const mail = captured[captured.length - 1];
+  assert.ok(mail, 'an invite email must have been sent');
+  const match = mail.html.match(/\/staff-invite\?token=([A-Za-z0-9_-]+)/);
+  assert.ok(match?.[1], 'invite email must contain the one-time link');
+  return match[1];
 }
 
 after(async () => {
+  globalThis.fetch = originalFetch;
+  emailLib?.__setEmailCaptureForTests(null);
   process.env = { ...originalEnv };
   if (prisma) {
     await prisma.emailOtp.deleteMany({ where: { email: { startsWith: RUN } } }).catch(() => null);
@@ -41,10 +85,7 @@ test('password hashing: Argon2id for new hashes, bcrypt legacy still verifies an
 });
 
 test('OTP: hashed, single-use, replay-safe, attempt-limited and expiry-aware', async () => {
-  await setup();
-  process.env.EMAIL_PROVIDER = 'none';
-  delete process.env.EMAIL_API_KEY;
-  delete process.env.RESEND_API_KEY;
+  await enableMockEmail();
   delete process.env.OTP_PEPPER;
   process.env.ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || 'test-encryption-key-for-otp-pepper';
 
@@ -59,9 +100,10 @@ test('OTP: hashed, single-use, replay-safe, attempt-limited and expiry-aware', a
 
   const created = await otp.createOtpChallenge({ email, purpose: 'REGISTER', ip: '127.0.0.1' });
   assert.equal(created.cooldown, false);
-  assert.equal(created.sent, false);
-  const code = created.devCode;
-  assert.ok(code && /^\d{6}$/.test(code));
+  assert.equal(created.sent, true);
+  assert.equal(/\b\d{6}\b/.test(JSON.stringify(created)), false, 'the API result must never include the code');
+  const code = codeFromLatestEmail();
+  assert.match(code, /^\d{6}$/);
 
   const stored = await prisma.emailOtp.findFirstOrThrow({ where: { email, purpose: 'REGISTER' } });
   assert.notEqual(stored.codeHash, code);
@@ -83,18 +125,20 @@ test('OTP: hashed, single-use, replay-safe, attempt-limited and expiry-aware', a
 
   // Expired codes are rejected.
   await prisma.emailOtp.deleteMany({ where: { email, purpose: 'LOGIN' } });
+  captured.length = 0;
   const login = await otp.createOtpChallenge({ email, purpose: 'LOGIN' });
-  const loginCode = login.devCode;
-  assert.ok(loginCode);
+  assert.equal(login.sent, true);
+  const loginCode = codeFromLatestEmail();
   await prisma.emailOtp.updateMany({ where: { email, purpose: 'LOGIN', consumedAt: null }, data: { expiresAt: new Date(Date.now() - 1000) } });
   const expired = await otp.verifyOtpChallenge({ email, purpose: 'LOGIN', code: loginCode });
   assert.equal(expired.ok, false);
 
   // Exhausting attempts consumes the challenge even with the right code.
   await prisma.emailOtp.deleteMany({ where: { email, purpose: 'EMAIL_VERIFY' } });
+  captured.length = 0;
   const verify = await otp.createOtpChallenge({ email, purpose: 'EMAIL_VERIFY' });
-  const verifyCode = verify.devCode;
-  assert.ok(verifyCode);
+  assert.equal(verify.sent, true);
+  const verifyCode = codeFromLatestEmail();
   const wrongCode = verifyCode === '000000' ? '111111' : '000000';
   const max = otp.otpConfig().maxAttempts;
   for (let i = 0; i < max; i += 1) {
@@ -103,6 +147,8 @@ test('OTP: hashed, single-use, replay-safe, attempt-limited and expiry-aware', a
   }
   const afterLock = await otp.verifyOtpChallenge({ email, purpose: 'EMAIL_VERIFY', code: verifyCode });
   assert.equal(afterLock.ok, false);
+  emailLib.__setEmailCaptureForTests(null);
+  globalThis.fetch = originalFetch;
 });
 
 test('cache: memory fallback, TTL read-through, stampede dedupe and version invalidation', async () => {
@@ -292,10 +338,7 @@ test('refunds: partial approval, ledger credit and over-refund prevention', asyn
 });
 
 test('admin invitations: hashed single-use token, password policy and accepted account', async () => {
-  await setup();
-  process.env.EMAIL_PROVIDER = 'none';
-  delete process.env.EMAIL_API_KEY;
-  delete process.env.RESEND_API_KEY;
+  await enableMockEmail();
   const { createAdminInvite, acceptAdminInvite, AdminTeamError } = await import('../src/lib/admin-team');
   const inviterRole = await prisma.role.upsert({ where: { key: 'SUPER_ADMIN' }, create: { key: 'SUPER_ADMIN', name: 'Super Admin', isStaff: true }, update: { isStaff: true } });
   await prisma.role.upsert({ where: { key: 'ADMIN' }, create: { key: 'ADMIN', name: 'Administrator', isStaff: true }, update: { isStaff: true } });
@@ -307,9 +350,9 @@ test('admin invitations: hashed single-use token, password policy and accepted a
     await assert.rejects(() => createAdminInvite({ email, name: 'New Admin', roleKey: 'CUSTOMER', invitedById: inviter.id, inviterName: inviter.name, appUrl: 'http://localhost:3000' }), /staff role/);
     const invite = await createAdminInvite({ email, name: 'New Admin', roleKey: 'ADMIN', invitedById: inviter.id, inviterName: inviter.name, appUrl: 'http://localhost:3000' });
     inviteId = invite.id;
-    assert.ok(invite.devInviteUrl);
-    const token = new URL(invite.devInviteUrl!).searchParams.get('token');
-    assert.ok(token);
+    assert.equal(invite.delivered, true, 'mock provider must accept the invite email');
+    const token = inviteTokenFromLatestEmail();
+    assert.equal(JSON.stringify(invite).includes(token), false, 'the invite result must not include the token or link');
     const stored = await prisma.adminInvite.findUniqueOrThrow({ where: { id: invite.id } });
     assert.notEqual(stored.tokenHash, token);
     await assert.rejects(() => acceptAdminInvite({ token: token!, password: 'weak' }), AdminTeamError);
@@ -327,5 +370,7 @@ test('admin invitations: hashed single-use token, password policy and accepted a
     await prisma.auditLog.deleteMany({ where: { userId: { in: [inviter.id, ...(invitedUserId ? [invitedUserId] : [])] } } }).catch(() => null);
     if (invitedUserId) await prisma.user.deleteMany({ where: { id: invitedUserId } }).catch(() => null);
     await prisma.user.deleteMany({ where: { id: inviter.id } }).catch(() => null);
+    emailLib.__setEmailCaptureForTests(null);
+    globalThis.fetch = originalFetch;
   }
 });

@@ -46,6 +46,26 @@ interface EmailInput {
   idempotencyKey?: string;
 }
 
+export interface CapturedEmail {
+  to: string;
+  subject: string;
+  html: string;
+  text?: string;
+}
+
+type EmailCaptureHook = (email: CapturedEmail) => void;
+
+// Test-only hook. It is never set by application code and is not reachable over HTTP.
+// Production refuses to install it, so runtime behavior there is unchanged.
+let emailCaptureForTests: EmailCaptureHook | null = null;
+
+export function __setEmailCaptureForTests(capture: EmailCaptureHook | null): void {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Email capture is not available in production.');
+  }
+  emailCaptureForTests = capture;
+}
+
 /** Internal server-only configuration. Never return apiKey to clients or logs. */
 export function getEmailConfig(): EmailConfig {
   const selected = (process.env.EMAIL_PROVIDER || 'resend').trim().toLowerCase();
@@ -273,6 +293,9 @@ async function sendOnce(config: EmailConfig, input: EmailInput): Promise<{ resul
  */
 export async function sendEmail(input: EmailInput): Promise<SendEmailResult> {
   const config = getEmailConfig();
+  if (emailCaptureForTests) {
+    emailCaptureForTests({ to: input.to, subject: input.subject, html: input.html, text: input.text });
+  }
   if (config.provider === 'console') {
     // Explicit opt-in (EMAIL_PROVIDER=console): write the message to server logs only.
     // No email leaves the server. OTP codes in the message appear in these logs.
