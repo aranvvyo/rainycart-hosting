@@ -25,7 +25,7 @@ Official free-plan limits verified December 2026 from Resend documentation/prici
    - `EMAIL_API_KEY=re_...` (or legacy `RESEND_API_KEY`)
    - `EMAIL_FROM="Swappy Hosting <noreply@your-verified-domain>"` — must be on the verified domain.
    - Optional: `OTP_EXPIRY_SECONDS=300`, `OTP_RESEND_COOLDOWN=60`, `OTP_MAX_ATTEMPTS=5`, `OTP_PEPPER=<random secret>`.
-5. Redeploy, sign up with a real mailbox and confirm the code arrives. Until the key is set, development shows a `devOtp` hint; **production never fakes delivery**.
+5. Redeploy, sign up with a real mailbox and confirm the code arrives. One-time codes are never returned to the browser, in API responses or in page HTML; **no environment fakes delivery**.
 
 **Flow:** when `SIGNUP_EMAIL_VERIFICATION_ENABLED` is on, register stores a `PENDING` user + hashed OTP (no session) and `verify-otp` consumes the code once, marks the email verified and starts the session. When it is `false`, register creates an `ACTIVE` account with `emailVerifiedAt = null` and sends no code. Sign-in is password only: the server verifies the password (Argon2id; legacy bcrypt is rehashed on successful login) and creates the HTTP-only session directly, with optional TOTP when 2FA is enabled. No email OTP is sent or required at login. OTPs (signup and email-change verification) are 6 digits, 5-minute expiry, 60-second resend cooldown, 5 attempts, HMAC-SHA256 hashed with a pepper, single use and row-locked during verification.
 

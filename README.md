@@ -49,7 +49,7 @@ npm run worker            # optional second terminal: background provisioning wo
 
 The demo customer has an active affiliate code `AARAV10` (10%). No fake orders, services, revenue or testimonials are seeded. `WELCOME10` (10% off, min $5, max 250 uses) is seeded as a real coupon.
 
-Signup verification (when enabled) and email-change verification use real email OTPs through Resend. Sign-in uses email and password only. Set `EMAIL_PROVIDER=resend`, `EMAIL_API_KEY`, `EMAIL_FROM` and verify your sending domain. In development only, when no email key is set, OTP codes are returned as `devOtp` to speed up local testing. Production never fakes delivery. See `docs/OPERATIONS.md` for setup, free-tier limits, backups, monitoring and rollback.
+Signup verification (when enabled) and email-change verification use real email OTPs through Resend. Sign-in uses email and password only. Set `EMAIL_PROVIDER=resend`, `EMAIL_API_KEY`, `EMAIL_FROM` and verify your sending domain. OTP codes are never returned to the browser, in API responses or in page HTML, in any environment. Without a configured provider the code is stored but delivery fails, and the code is invalidated. See `docs/OPERATIONS.md` for setup, free-tier limits, backups, monitoring and rollback.
 
 ## Environment variables
 

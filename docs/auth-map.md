@@ -56,6 +56,20 @@ Logout is a client action that calls `POST /api/auth/logout`.
 - A correct code is single use and is consumed in a locked database transaction.
 - A failed delivery invalidates the code and clears the cooldown.
 - Reset and invite tokens are random 32-byte tokens. Only the SHA-256 hash is stored.
+- Reset links expire in 60 minutes. Email verification links expire in 60 minutes. Invite links expire in 72 hours.
+- Reset and email verification links claim their token with a conditional update inside a transaction, so two concurrent requests cannot both use one link.
+- No code, reset link or invite link is returned to the browser, in an API response or in page HTML. The old development-only fields were removed in commit `195a24a` and a source guard test keeps them out.
+- On a password reset the account email stays unverified and a pending account stays pending.
+
+## Email provider
+
+- The only real provider is Resend through `sendEmail` in `src/lib/email.ts` (`EMAIL_PROVIDER=resend`). `EMAIL_PROVIDER=none` disables email. `EMAIL_PROVIDER=console` writes messages to server logs and is refused in production, so it can never be set on a reachable deployment.
+- Delivery is reported as successful only when Resend returns a message ID.
+- Temporary failures (429, 5xx, network, timeout) are retried with backoff and guarded by a circuit breaker. Permanent failures (bad key, bad sender, rejected request, missing message ID) are not retried.
+- Failure types: `not_configured`, `invalid_sender`, `invalid_api_key`, `rate_limited`, `provider_rejected`, `provider_unavailable`, `invalid_response`, `network_error`, `timeout`, `circuit_open`.
+- Callers get a fixed safe error message. The raw provider message is kept in server memory only for logs (redacted) and is never sent to the browser.
+- Logs record status, failure type, recipient domain and a redacted provider message. Codes and tokens are never logged.
+- Tests install a capture hook with `__setEmailCaptureForTests` from `src/lib/email.ts`. No application code calls it, it throws in production, and it is not reachable over HTTP.
 
 ## Session and access rules
 
@@ -75,7 +89,9 @@ Logout is a client action that calls `POST /api/auth/logout`.
 | `EMAIL_PROVIDER` | `resend` sends through Resend. `console` writes emails (including codes) to logs and is allowed only outside production. `none` disables email. |
 | `EMAIL_API_KEY` | Resend API key. |
 | `RESEND_API_KEY` | Legacy alias for `EMAIL_API_KEY`. |
-| `EMAIL_FROM` | Sender address on a verified domain. In production it must be set. |
+| `EMAIL_FROM` | Sender address on a verified Resend domain. Required in production. `resend.dev` is a sandbox sender and only delivers to the Resend account owner. |
+| `EMAIL_API_BASE_URL` | Test-only override of the Resend API base URL. Ignored in production. |
+| `EMAIL_TIMEOUT_MS`, `EMAIL_MAX_ATTEMPTS`, `EMAIL_RETRY_BASE_MS` | Optional email timeout, retry count and backoff tuning. |
 | `OTP_EXPIRY_SECONDS` | Code lifetime in seconds (default 300, range 60 to 1800). |
 | `OTP_RESEND_COOLDOWN` | Seconds before another code can be sent (default 60, range 15 to 600). |
 | `OTP_MAX_ATTEMPTS` | Wrong-code attempts before a code is invalid (default 5, range 3 to 10). |

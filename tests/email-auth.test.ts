@@ -238,6 +238,7 @@ test('OTP delivery failure: no usable code, no cooldown, Retry succeeds and code
   assert.equal(second.cooldown, false);
   assert.equal(second.retryAfterSeconds, otp.otpConfig().resendCooldownSeconds);
   assert.equal(/\b\d{6}\b/.test(JSON.stringify(second)), false, 'the API result must never include the code');
+  assert.equal(JSON.stringify(failed).includes('The from address is not verified'), false, 'raw provider text must not be returned to callers');
   assert.equal(payloads.length, 1);
   assert.equal(payloads[0].from, 'Swappy Hosting <noreply@verified.test>');
   assert.deepEqual(payloads[0].to, [email]);
