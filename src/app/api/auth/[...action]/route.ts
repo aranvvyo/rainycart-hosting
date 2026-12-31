@@ -341,10 +341,15 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         if (!row || row.type !== 'EMAIL_VERIFY' || row.usedAt || row.expiresAt < new Date()) {
           return fail('This verification link is invalid or has expired. Request a new one from your profile.', 400);
         }
-        await prisma.$transaction([
-          prisma.verificationToken.update({ where: { id: row.id }, data: { usedAt: new Date() } }),
-          prisma.user.update({ where: { id: row.userId }, data: { emailVerifiedAt: new Date(), ...(await prisma.user.findUnique({ where: { id: row.userId }, select: { status: true } }))?.status === 'PENDING' ? { status: 'ACTIVE' } : {} } }),
-        ]);
+        // Claim the token atomically so two concurrent requests cannot both use the same link.
+        const verified = await prisma.$transaction(async (tx) => {
+          const claimed = await tx.verificationToken.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: new Date() } });
+          if (claimed.count !== 1) return false;
+          const current = await tx.user.findUnique({ where: { id: row.userId }, select: { status: true } });
+          await tx.user.update({ where: { id: row.userId }, data: { emailVerifiedAt: new Date(), ...(current?.status === 'PENDING' ? { status: 'ACTIVE' } : {}) } });
+          return true;
+        });
+        if (!verified) return fail('This verification link is invalid or has expired. Request a new one from your profile.', 400);
         await notify(row.userId, { title: 'Email verified', body: 'Your email address is confirmed. You can now place orders.', type: 'SUCCESS', link: '/dashboard' });
         await audit({ userId: row.userId, action: 'auth.email_verified', entity: 'User', entityId: row.userId, ip });
         return ok({ verified: true });
@@ -396,12 +401,17 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
         const target = await prisma.user.findUnique({ where: { id: row.userId }, select: { email: true, name: true, status: true } });
         // A password reset never verifies the email address and never activates a pending account.
         // The customer must still complete email verification with a correct code.
-        await prisma.$transaction([
-          prisma.user.update({ where: { id: row.userId }, data: { passwordHash } }),
-          prisma.verificationToken.updateMany({ where: { userId: row.userId, type: 'RESET_PASSWORD', usedAt: null }, data: { usedAt: new Date() } }),
-          prisma.session.deleteMany({ where: { userId: row.userId } }),
-          prisma.emailOtp.updateMany({ where: { userId: row.userId, consumedAt: null }, data: { consumedAt: new Date() } }),
-        ]);
+        // Claim the token atomically so two concurrent requests cannot both use the same link.
+        const reset = await prisma.$transaction(async (tx) => {
+          const claimed = await tx.verificationToken.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: new Date() } });
+          if (claimed.count !== 1) return false;
+          await tx.user.update({ where: { id: row.userId }, data: { passwordHash } });
+          await tx.verificationToken.updateMany({ where: { userId: row.userId, type: 'RESET_PASSWORD', usedAt: null }, data: { usedAt: new Date() } });
+          await tx.session.deleteMany({ where: { userId: row.userId } });
+          await tx.emailOtp.updateMany({ where: { userId: row.userId, consumedAt: null }, data: { consumedAt: new Date() } });
+          return true;
+        });
+        if (!reset) return fail('This reset link is invalid or has expired. Request a new one.', 400);
         await audit({ userId: row.userId, action: 'auth.password_reset', entity: 'User', entityId: row.userId, ip });
         if (target?.email) await enqueueEmail({ to: target.email, content: passwordChangedEmail({ ip }), idempotencyKey: `pwd-reset:${row.id}` });
         return ok({ reset: true });

@@ -81,3 +81,66 @@ test('password reset sets a new password but never verifies email or activates a
   const used = await prisma!.verificationToken.findUniqueOrThrow({ where: { id: verification.id } });
   assert.ok(used.usedAt, 'reset token must be single use');
 });
+
+test('password reset token cannot be used twice, including two concurrent requests', async () => {
+  await setup();
+  process.env.APP_URL = 'http://localhost:3000';
+  const role = await prisma!.role.upsert({
+    where: { key: 'CUSTOMER' },
+    create: { key: 'CUSTOMER', name: 'Customer', isStaff: false },
+    update: { isStaff: false },
+  });
+  const email = `${RUN}-reset-race@example.test`;
+  emails.push(email);
+  const user = await prisma!.user.create({
+    data: { name: 'Reset Race', email, passwordHash: 'x', roleId: role.id, status: 'ACTIVE', emailVerifiedAt: new Date() },
+  });
+  const token = crypto.randomBytes(24).toString('hex');
+  const { sha256 } = await import('../src/lib/crypto');
+  await prisma!.verificationToken.create({
+    data: { userId: user.id, type: 'RESET_PASSWORD', tokenHash: sha256(token), expiresAt: new Date(Date.now() + 60_000) },
+  });
+
+  const route = await import('../src/app/api/auth/[...action]/route');
+  const context = { params: Promise.resolve({ action: ['reset-password'] }) };
+  const send = (password: string) => route.POST(post('reset-password', { token, password }), context);
+  const responses = await Promise.all([send('FirstWinner!8'), send('SecondWinner!8')]);
+  const statuses = responses.map((response) => response.status).sort();
+  assert.deepEqual(statuses, [200, 400], 'exactly one request may use the reset token');
+  const fresh = await prisma!.user.findUniqueOrThrow({ where: { id: user.id } });
+  const { verifyPassword } = await import('../src/lib/password-hash');
+  const firstWon = await verifyPassword('FirstWinner!8', fresh.passwordHash);
+  const secondWon = await verifyPassword('SecondWinner!8', fresh.passwordHash);
+  assert.equal(firstWon !== secondWon, true, 'only the winning request may set the password');
+});
+
+test('email verification link token cannot be used twice, including two concurrent requests', async () => {
+  await setup();
+  const role = await prisma!.role.upsert({
+    where: { key: 'CUSTOMER' },
+    create: { key: 'CUSTOMER', name: 'Customer', isStaff: false },
+    update: { isStaff: false },
+  });
+  const email = `${RUN}-verify-race@example.test`;
+  emails.push(email);
+  const user = await prisma!.user.create({
+    data: { name: 'Verify Race', email, passwordHash: 'x', roleId: role.id, status: 'PENDING', emailVerifiedAt: null },
+  });
+  const token = crypto.randomBytes(24).toString('hex');
+  const { sha256 } = await import('../src/lib/crypto');
+  await prisma!.verificationToken.create({
+    data: { userId: user.id, type: 'EMAIL_VERIFY', tokenHash: sha256(token), expiresAt: new Date(Date.now() + 60_000) },
+  });
+
+  const route = await import('../src/app/api/auth/[...action]/route');
+  const context = { params: Promise.resolve({ action: ['verify-email'] }) };
+  const responses = await Promise.all([
+    route.POST(post('verify-email', { token }), context),
+    route.POST(post('verify-email', { token }), context),
+  ]);
+  const statuses = responses.map((response) => response.status).sort();
+  assert.deepEqual(statuses, [200, 400], 'exactly one request may use the verification token');
+  const fresh = await prisma!.user.findUniqueOrThrow({ where: { id: user.id } });
+  assert.equal(fresh.status, 'ACTIVE');
+  assert.ok(fresh.emailVerifiedAt);
+});
