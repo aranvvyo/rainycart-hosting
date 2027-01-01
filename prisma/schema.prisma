@@ -288,11 +288,43 @@ model User {
   refundRequests     RefundRequest[]     @relation("RefundRequester")
   refundsProcessed   RefundRequest[]     @relation("RefundProcessor")
   loginEvents        LoginEvent[]
+  oauthIdentities    OAuthIdentity[]
   soulixerAssignments SoulixerAssignment[]
   soulixerOrderRequests SoulixerOrderRequest[]
 
   @@index([roleId])
   @@index([status])
+}
+
+/// Linked Google or Discord sign-in for a customer account.
+model OAuthIdentity {
+  id                String    @id @default(cuid())
+  userId            String
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider          String
+  providerAccountId String
+  email             String
+  createdAt         DateTime  @default(now())
+  lastUsedAt        DateTime?
+
+  @@unique([provider, providerAccountId])
+  @@unique([userId, provider])
+  @@index([email])
+}
+
+/// Short-lived OAuth authorization state. Only a SHA-256 hash of the state is stored.
+model OAuthState {
+  id           String    @id @default(cuid())
+  stateHash    String    @unique
+  provider     String
+  codeVerifier String
+  next         String?
+  linkUserId   String?
+  expiresAt    DateTime
+  usedAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([expiresAt])
 }
 
 /// One-time invitation for a staff account. Only a SHA-256 hash of the token is stored.

@@ -5,7 +5,7 @@ import { sendEmail } from './email';
 import { otpEmail } from './email-templates';
 import { log } from './logger';
 
-export type OtpPurpose = 'REGISTER' | 'LOGIN' | 'EMAIL_VERIFY';
+export type OtpPurpose = 'REGISTER' | 'LOGIN' | 'EMAIL_VERIFY' | 'EMAIL_CHANGE';
 
 export class OtpError extends Error {
   status: number;

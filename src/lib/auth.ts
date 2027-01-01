@@ -54,9 +54,10 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
 /** Memoised version for Server Components. */
 export const getViewer = cache(async (): Promise<AuthUser | null> => getCurrentUser());
 
-export async function createSession(
+/** Creates the database session row and returns the raw token. Cookie handling stays with the caller. */
+export async function createSessionRecord(
   userId: string,
-  meta: { ip?: string | null; userAgent?: string | null; remember?: boolean } = {}
+  meta: { ip?: string | null; userAgent?: string | null } = {}
 ): Promise<{ token: string; expiresAt: Date }> {
   const token = randomToken(32);
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400000);
@@ -70,16 +71,28 @@ export async function createSession(
       userAgent: meta.userAgent?.slice(0, 300) ?? null,
     },
   });
-  const store = await cookies();
-  store.set(SESSION_COOKIE, token, {
+  return { token, expiresAt };
+}
+
+/** Shared session cookie flags. "Remember me" off keeps a browser-session cookie. */
+export function sessionCookieOptions(remember = true, expiresAt?: Date) {
+  return {
     httpOnly: true,
-    sameSite: 'lax',
+    sameSite: 'lax' as const,
     secure: process.env.NODE_ENV === 'production',
     path: '/',
-    // "Remember me" off keeps a browser-session cookie; the DB session expiry still applies.
-    ...(meta.remember === false ? {} : { expires: expiresAt }),
-  });
-  return { token, expiresAt };
+    ...(remember === false || !expiresAt ? {} : { expires: expiresAt }),
+  };
+}
+
+export async function createSession(
+  userId: string,
+  meta: { ip?: string | null; userAgent?: string | null; remember?: boolean } = {}
+): Promise<{ token: string; expiresAt: Date }> {
+  const session = await createSessionRecord(userId, meta);
+  const store = await cookies();
+  store.set(SESSION_COOKIE, session.token, sessionCookieOptions(meta.remember !== false, session.expiresAt));
+  return session;
 }
 
 export async function destroyCurrentSession(): Promise<void> {

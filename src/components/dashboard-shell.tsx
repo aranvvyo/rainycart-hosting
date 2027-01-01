@@ -46,6 +46,7 @@ const customerNav: ShellNavGroup[] = [
       { href: '/dashboard/notifications', label: 'Notifications', icon: Bell },
       { href: '/dashboard/tickets', label: 'Support Tickets', icon: LifeBuoy },
       { href: '/dashboard/profile', label: 'Profile', icon: User },
+      { href: '/dashboard/account', label: 'Account', icon: ShieldCheck },
       { href: '/dashboard/security', label: 'Security', icon: ShieldCheck },
       { href: '#logout', label: 'Logout', icon: LogOut, action: 'logout' },
     ],

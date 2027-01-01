@@ -30,6 +30,11 @@ Logout is a client action that calls `POST /api/auth/logout`.
 | `/api/auth/[...action]` | `POST` | Auth actions, listed below. Every action requires a same-origin request. |
 | `/api/auth/bootstrap-admin` | `POST` | One-time initial Super Admin provisioning. Requires submitted details to match `ADMIN_EMAIL` and `ADMIN_INITIAL_PASSWORD` (or fallback `ADMIN_PASSWORD`). Same-origin check and rate limit. Never overwrites an existing password and never promotes a customer. |
 | `/api/admin-auth/accept-invite` | `POST` | Accepts a staff invitation token and sets the new staff password. Same-origin check and rate limit. |
+| `/api/auth/oauth/google/start`, `/api/auth/oauth/discord/start` | `GET` | Starts Google or Discord sign-in (or account linking with `mode=link`). Random server-side state, PKCE S256, HttpOnly state cookie, IP rate limit. |
+| `/api/auth/oauth/google/callback`, `/api/auth/oauth/discord/callback` | `GET` | Checks state and PKCE, requires a verified provider email, creates or links a customer, and issues a normal `rc_session`. Staff/admin accounts, unverified local accounts and accounts with MFA enabled are refused. Redirects carry only short error codes. |
+| `/api/account/email` | `POST` | Starts an email change. Sends a 6-digit code to the new address and a notice to the old address. |
+| `/api/account/email/confirm` | `POST` | Confirms an email change with the code sent to the new address. Updates the email, revokes other sessions and notifies the old address. |
+| `/api/account/oauth/unlink` | `POST` | Unlinks Google or Discord. Refused when it would leave no way to sign in. |
 
 ### `/api/auth/[...action]` actions
 
@@ -98,6 +103,8 @@ Logout is a client action that calls `POST /api/auth/logout`.
 | `OTP_PEPPER` | Optional HMAC pepper for code hashes. Falls back to `ENCRYPTION_KEY`. Required in production through one of the two names. |
 | `ENCRYPTION_KEY` | Encrypts TOTP secrets and stored provider keys. Also used as OTP pepper fallback. |
 | `APP_URL` | Public base URL used in emails, reset links and invite links. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth client. Callback URL: `${APP_URL}/api/auth/oauth/google/callback`. |
+| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | Discord OAuth app. Callback URL: `${APP_URL}/api/auth/oauth/discord/callback`. |
 | `ADMIN_EMAIL` | Email for one-time initial Super Admin provisioning. |
 | `ADMIN_INITIAL_PASSWORD` | Initial password for provisioning (minimum 8 characters). |
 | `ADMIN_PASSWORD` | Fallback name for the initial password on older services. |

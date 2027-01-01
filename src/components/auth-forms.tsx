@@ -145,16 +145,69 @@ function safeNext(next?: string | null): string | null {
   return next;
 }
 
+/** Short error codes from the OAuth callback map to fixed English messages. Unknown codes get a neutral message. */
+const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  state: 'We could not sign you in with Google or Discord. Use your email and password, or try again.',
+  cancelled: 'Sign-in with Google or Discord was cancelled. Use your email and password, or try again.',
+  failed: 'We could not sign you in with Google or Discord. Use your email and password, or try again.',
+  unverified: 'Your Google or Discord email is not verified, so we cannot use it to sign in. Verify it with the provider or use your email and password.',
+  provider_conflict: 'That Google or Discord account cannot be linked to this account. Use your email and password, or try another provider account.',
+  account_blocked: 'This account cannot sign in. Contact support for help.',
+  link_password_first: 'Sign in with your password first, then link Google or Discord in your account settings.',
+  mfa_required: 'Sign in with your email and password, then enter your authenticator code.',
+  staff_refused: 'Staff and admin accounts must sign in with email, password and two-factor authentication.',
+  unavailable: 'Google and Discord sign-in is not available right now. Use your email and password.',
+};
+
+function oauthErrorMessage(code?: string | null): string | null {
+  if (!code) return null;
+  return OAUTH_ERROR_MESSAGES[code] ?? OAUTH_ERROR_MESSAGES.failed;
+}
+
+function OAuthButtons({ next }: { next?: string | null }) {
+  const target = safeNext(next);
+  const query = target ? `?next=${encodeURIComponent(target)}` : '';
+  const linkClass =
+    'inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-line bg-card px-3.5 text-xs font-bold text-ink transition hover:border-brand/40';
+  return (
+    <div className="mb-5 space-y-3">
+      <div className="grid gap-2.5 sm:grid-cols-2">
+        <a href={`/api/auth/oauth/google/start${query}`} className={linkClass}>
+          Continue with Google
+        </a>
+        <a href={`/api/auth/oauth/discord/start${query}`} className={linkClass}>
+          Continue with Discord
+        </a>
+      </div>
+      <div className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-wider text-muted">
+        <span className="h-px flex-1 bg-line" />
+        or use your email
+        <span className="h-px flex-1 bg-line" />
+      </div>
+    </div>
+  );
+}
+
 /* --------------------------------- LOGIN ---------------------------------- */
 
-export function LoginForm({ next, mode = 'customer', registered = false }: { next?: string | null; mode?: 'customer' | 'admin' | 'staff'; registered?: boolean }) {
+export function LoginForm({
+  next,
+  mode = 'customer',
+  registered = false,
+  oauthError = null,
+}: {
+  next?: string | null;
+  mode?: 'customer' | 'admin' | 'staff';
+  registered?: boolean;
+  oauthError?: string | null;
+}) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(true);
   const [token, setToken] = useState('');
   const [requires2FA, setRequires2FA] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => (mode === 'customer' ? oauthErrorMessage(oauthError) : null));
   const target = safeNext(next);
   const isAdmin = mode !== 'customer';
   const isStaffPortal = mode === 'staff';
@@ -232,6 +285,7 @@ export function LoginForm({ next, mode = 'customer', registered = false }: { nex
           <Alert type="success">Your account is ready. Sign in with your email and password.</Alert>
         </div>
       )}
+      {!isAdmin && <OAuthButtons next={target} />}
       <form onSubmit={submit} className="space-y-4">
         {error && <Alert>{error}</Alert>}
         <div>
@@ -456,6 +510,7 @@ export function RegisterForm({ referralCode, next }: { referralCode?: string | n
         </>
       }
     >
+      <OAuthButtons next={next} />
       <form onSubmit={submit} className="space-y-4">
         {error && <Alert>{error}</Alert>}
         {notice && !error && <Alert type="info">{notice}</Alert>}

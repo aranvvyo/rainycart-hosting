@@ -161,15 +161,23 @@ function build(options: LayoutOptions): EmailContent {
   };
 }
 
-export function otpEmail(input: { code: string; purpose: 'REGISTER' | 'LOGIN' | 'EMAIL_VERIFY'; expiresInSeconds: number }): EmailContent {
+export function otpEmail(input: { code: string; purpose: 'REGISTER' | 'LOGIN' | 'EMAIL_VERIFY' | 'EMAIL_CHANGE'; expiresInSeconds: number }): EmailContent {
   const purposeLabel =
-    input.purpose === 'REGISTER' ? 'Confirm your Swappy account' : input.purpose === 'LOGIN' ? 'Your Swappy sign-in code' : 'Verify your Swappy email';
+    input.purpose === 'REGISTER'
+      ? 'Confirm your Swappy account'
+      : input.purpose === 'LOGIN'
+        ? 'Your Swappy sign-in code'
+        : input.purpose === 'EMAIL_CHANGE'
+          ? 'Confirm your new Swappy email'
+          : 'Verify your Swappy email';
   const intro =
     input.purpose === 'REGISTER'
       ? 'Welcome to Swappy Hosting. Enter this one-time code to finish creating your account.'
       : input.purpose === 'LOGIN'
         ? 'Enter this one-time code to finish signing in to your Swappy account.'
-        : 'Enter this one-time code to verify your email address.';
+        : input.purpose === 'EMAIL_CHANGE'
+          ? 'Enter this one-time code to confirm this email address for your Swappy Hosting account.'
+          : 'Enter this one-time code to verify your email address.';
   const minutes = Math.max(1, Math.round(input.expiresInSeconds / 60));
   const expiry = `This code expires in ${minutes} minute${minutes === 1 ? '' : 's'} and can be used once. Swappy staff will never ask for this code.`;
   const built = build({
@@ -224,6 +232,36 @@ export function passwordChangedEmail(input: { ip?: string | null }): EmailConten
     rows: input.ip ? [{ label: 'Request IP', value: input.ip }] : undefined,
     cta: { label: 'Secure my account', url: `${appUrl()}/forgot-password` },
     note: 'If you did not make this change, reset your password immediately and contact support.',
+  });
+}
+
+export function emailChangeRequestedEmail(input: { name: string; newEmail: string }): EmailContent {
+  return build({
+    title: 'Email change requested',
+    subject: 'Email change requested for your Swappy account',
+    preheader: 'Someone asked to change the email address on your Swappy account.',
+    intro: `Hi ${input.name}, a request was made to change the email address on your Swappy Hosting account to ${input.newEmail}.`,
+    rows: [
+      { label: 'Requested new email', value: input.newEmail },
+      { label: 'Status', value: 'Waiting for confirmation code' },
+    ],
+    cta: { label: 'Review account security', url: `${appUrl()}/dashboard/security` },
+    note: 'Your email will not change until the code sent to the new address is entered. If you did not request this, change your password and contact support immediately.',
+  });
+}
+
+export function emailChangedEmail(input: { name: string; oldEmail: string; newEmail: string }): EmailContent {
+  return build({
+    title: 'Your Swappy email address was changed',
+    subject: 'Your Swappy email address was changed',
+    preheader: 'The email address on your Swappy account was updated.',
+    intro: `Hi ${input.name}, the email address on your Swappy Hosting account was changed from ${input.oldEmail} to ${input.newEmail}. Other sessions were signed out.`,
+    rows: [
+      { label: 'Previous email', value: input.oldEmail },
+      { label: 'New email', value: input.newEmail },
+    ],
+    cta: { label: 'Review account security', url: `${appUrl()}/dashboard/security` },
+    note: 'If you did not make this change, reset your password and contact support immediately.',
   });
 }
 

@@ -1,13 +1,19 @@
 import { NextRequest } from 'next/server';
+import { cookies } from 'next/headers';
 import { z } from 'zod';
-import { getCurrentUser, verifyCsrf } from '@/lib/auth';
+import { getCurrentUser, SESSION_COOKIE, verifyCsrf } from '@/lib/auth';
 import { sha256 } from '@/lib/crypto';
+import { confirmEmailChange } from '@/lib/email-change';
 import { audit, fail, getClientIp, ok, rateLimit, tooMany } from '@/lib/http';
-import { prisma } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
 
-/** Confirms a pending email change for the signed-in account using the token from the email link. */
+const schema = z.object({
+  newEmail: z.string().trim().toLowerCase().email().max(200),
+  code: z.string().trim().min(4).max(10),
+});
+
+/** Confirms an email change with the 6-digit code sent to the new address. */
 export async function POST(request: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return fail('Sign in first.', 401);
@@ -15,25 +21,31 @@ export async function POST(request: NextRequest) {
   const limited = await rateLimit(`email-confirm:${user.id}`, 10, 30 * 60 * 1000);
   if (!limited.allowed) return tooMany(limited.retryAfter);
 
-  const body = await request.json().catch(() => null);
-  const parsed = z.object({ token: z.string().min(10).max(300) }).safeParse(body);
-  if (!parsed.success) return fail('This confirmation link is missing its token.', 422);
+  const parsed = schema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return fail('Enter the 6-digit code from your new email address.', 422);
+  const emailLimited = await rateLimit(`email-confirm-address:${parsed.data.newEmail}`, 10, 15 * 60 * 1000);
+  if (!emailLimited.allowed) return tooMany(emailLimited.retryAfter);
 
-  const row = await prisma.verificationToken.findUnique({ where: { tokenHash: sha256(parsed.data.token) } });
-  if (!row || row.type !== 'EMAIL_CHANGE' || row.userId !== user.id || row.usedAt || row.expiresAt < new Date()) {
-    return fail('This confirmation link is invalid or has expired. Request a new email change from your profile.', 400);
+  const store = await cookies();
+  const currentSessionTokenHash = sha256(store.get(SESSION_COOKIE)?.value ?? '');
+  const ip = getClientIp(request);
+  const result = await confirmEmailChange({
+    user: { id: user.id, email: user.email, name: user.name },
+    newEmail: parsed.data.newEmail,
+    code: parsed.data.code,
+    ip,
+    currentSessionTokenHash,
+  });
+  if (!result.ok) {
+    return fail(result.error ?? 'Could not confirm the email change.', result.status, result.attemptsLeft !== undefined ? { attemptsLeft: result.attemptsLeft } : undefined);
   }
-  const fresh = await prisma.user.findUnique({ where: { id: user.id }, select: { pendingEmail: true } });
-  const newEmail = fresh?.pendingEmail;
-  if (!newEmail) return fail('There is no pending email change for this account.', 409);
-  const taken = await prisma.user.findUnique({ where: { email: newEmail }, select: { id: true } });
-  if (taken && taken.id !== user.id) return fail('That email address is already in use.', 409);
-
-  const now = new Date();
-  await prisma.$transaction([
-    prisma.user.update({ where: { id: user.id }, data: { email: newEmail, emailVerifiedAt: now, pendingEmail: null, pendingEmailRequestedAt: null } }),
-    prisma.verificationToken.updateMany({ where: { userId: user.id, type: 'EMAIL_CHANGE', usedAt: null }, data: { usedAt: now } }),
-  ]);
-  await audit({ userId: user.id, action: 'account.email_changed', entity: 'User', entityId: user.id, ip: getClientIp(request) });
-  return ok({ email: newEmail, message: 'Your email address was updated and verified.' });
+  await audit({
+    userId: user.id,
+    action: 'account.email_changed',
+    entity: 'User',
+    entityId: user.id,
+    metadata: { email: result.email },
+    ip,
+  });
+  return ok({ email: result.email, message: result.message });
 }

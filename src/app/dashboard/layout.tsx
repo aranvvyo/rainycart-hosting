@@ -22,6 +22,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         avatarUrl: viewer.avatarUpdatedAt ? `/api/account/avatar/${viewer.id}?v=${viewer.avatarUpdatedAt.getTime()}` : null,
         accountLinks: [
           { href: '/dashboard/profile', label: 'Profile' },
+          { href: '/dashboard/account', label: 'Account' },
           { href: '/dashboard/security', label: 'Security' },
           { href: '/dashboard/settings', label: 'Settings' },
         ],

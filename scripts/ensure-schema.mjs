@@ -9,6 +9,7 @@ const files = [
   'prisma/migrations/0005_profile_media_archiving/migration.sql',
   'prisma/migrations/0006_soulixer_services/migration.sql',
   'prisma/migrations/0007_portal_notifications_payments/migration.sql',
+  'prisma/migrations/0008_oauth_email_change/migration.sql',
 ];
 
 for (const file of files) {

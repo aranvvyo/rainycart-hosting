@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Camera, CheckCircle2, Clock, Loader2, LogOut, Mail, Monitor, Moon, ShieldCheck, Smartphone, Sun, Trash2, Upload } from 'lucide-react';
 import { useCurrency, useTheme } from '@/components/providers';
 import { Badge, Button } from '@/components/ui';
@@ -142,22 +142,58 @@ export function AvatarUploader({ name, initialUrl }: { name: string; initialUrl:
 export function EmailChangeForm({ email, pendingEmail }: { email: string; pendingEmail: string | null }) {
   const router = useRouter();
   const [newEmail, setNewEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [stage, setStage] = useState<'email' | 'code'>(pendingEmail ? 'code' : 'email');
+  const [sentTo, setSentTo] = useState(pendingEmail ?? '');
+  const [cooldown, setCooldown] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ ok: boolean; text: string; devUrl?: string } | null>(null);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = window.setInterval(() => setCooldown((current) => Math.max(0, current - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldown]);
+
+  const start = async (target: string) => {
     setBusy(true);
     setMessage(null);
     try {
-      const data = await send('/api/account/email', 'POST', { newEmail, password });
-      setPassword('');
-      setNewEmail('');
-      setMessage({ ok: data.delivered !== false, text: data.message, devUrl: data.devConfirmUrl });
+      const data = await send('/api/account/email', 'POST', { newEmail: target });
+      setSentTo(data.pendingEmail || target);
+      setStage('code');
+      setCode('');
+      setCooldown(60);
+      setMessage({ ok: true, text: data.message });
       router.refresh();
     } catch (err) {
-      setMessage({ ok: false, text: err instanceof Error ? err.message : 'Could not start the email change.' });
+      const text = err instanceof Error ? err.message : 'Could not start the email change.';
+      const wait = /wait (\d+) seconds/i.exec(text);
+      if (wait?.[1]) setCooldown(Number(wait[1]));
+      setMessage({ ok: false, text });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (stage === 'email') {
+      await start(newEmail.trim().toLowerCase());
+      return;
+    }
+    setBusy(true);
+    setMessage(null);
+    try {
+      const data = await send('/api/account/email/confirm', 'POST', { newEmail: sentTo, code: code.trim() });
+      setCode('');
+      setNewEmail('');
+      setStage('email');
+      setSentTo('');
+      setMessage({ ok: true, text: data.message });
+      router.refresh();
+    } catch (err) {
+      setMessage({ ok: false, text: err instanceof Error ? err.message : 'Could not confirm the email change.' });
     } finally {
       setBusy(false);
     }
@@ -166,22 +202,111 @@ export function EmailChangeForm({ email, pendingEmail }: { email: string; pendin
   return (
     <form onSubmit={(event) => void submit(event)} className="card-base p-5 sm:p-6">
       <h2 className="flex items-center gap-2 font-display text-base font-bold text-ink"><Mail className="h-4 w-4 text-brand" /> Email address</h2>
-      <p className="mt-1 text-xs leading-relaxed text-muted">Current email: <strong className="text-ink">{email}</strong>. We send a confirmation link to the new address. The change applies only after you open that link.</p>
-      {pendingEmail && (
-        <p className="mt-3 rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-2.5 text-xs font-semibold text-warning">Pending confirmation for <strong>{pendingEmail}</strong>. Open the link in that inbox, or submit a new address below to replace this request.</p>
+      <p className="mt-1 text-xs leading-relaxed text-muted">Current email: <strong className="text-ink">{email}</strong>. We send a 6-digit code to the new address. The change applies only after you enter that code.</p>
+      {pendingEmail && stage === 'code' && (
+        <p className="mt-3 rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-2.5 text-xs font-semibold text-warning">Waiting for the code sent to <strong>{pendingEmail}</strong>. Your current email stays active until you enter it.</p>
       )}
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="email-new">New email address</label><input id="email-new" type="email" className="input-base" value={newEmail} onChange={(event) => setNewEmail(event.target.value)} required autoComplete="email" placeholder="new@example.com" /></div>
-        <div><label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="email-password">Current password</label><input id="email-password" type="password" className="input-base" value={password} onChange={(event) => setPassword(event.target.value)} required autoComplete="current-password" /></div>
-      </div>
+      {stage === 'email' ? (
+        <div className="mt-4 max-w-md">
+          <label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="email-new">New email address</label>
+          <input id="email-new" type="email" className="input-base" value={newEmail} onChange={(event) => setNewEmail(event.target.value)} required autoComplete="email" placeholder="new@example.com" disabled={busy} />
+          <p className="mt-2 text-[11px] text-muted">We also send a notice to your current address. Other devices are signed out after the change.</p>
+        </div>
+      ) : (
+        <div className="mt-4 max-w-md space-y-3">
+          <p className="text-xs text-muted">Enter the 6-digit code sent to <strong className="text-ink">{sentTo}</strong>.</p>
+          <div>
+            <label className="mb-1.5 block text-xs font-bold text-ink" htmlFor="email-code">Verification code</label>
+            <input id="email-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} className="input-base font-mono tracking-[0.3em]" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} required disabled={busy} placeholder="000000" />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" disabled={busy || cooldown > 0 || !sentTo} onClick={() => void start(sentTo)} className={cn('text-xs font-semibold', cooldown > 0 || busy ? 'cursor-not-allowed text-muted' : 'text-brand underline')}>
+              {cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
+            </button>
+            <button type="button" disabled={busy} onClick={() => { setStage('email'); setCode(''); setMessage(null); }} className="text-xs font-semibold text-muted underline">Use a different address</button>
+          </div>
+        </div>
+      )}
       {message && (
         <p className={cn('mt-4 rounded-xl border px-3.5 py-2.5 text-xs font-semibold', message.ok ? 'border-brand/30 bg-brand-soft text-brand' : 'border-danger/30 bg-danger/10 text-danger')} role="status">
           {message.text}
-          {message.devUrl && <a href={message.devUrl} className="mt-1 block break-all underline">Open confirmation link</a>}
         </p>
       )}
-      <Button type="submit" size="md" className="mt-5" disabled={busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />} {busy ? 'Sending…' : 'Send confirmation link'}</Button>
+      <Button type="submit" size="md" className="mt-5" disabled={busy || (stage === 'code' && code.length !== 6)}>
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />} {busy ? 'Working…' : stage === 'email' ? 'Send code' : 'Confirm new email'}
+      </Button>
     </form>
+  );
+}
+
+/* --------------------------- Linked sign-in ------------------------------- */
+
+export function AccountOAuthPanel({
+  linked,
+  hasPassword,
+  notice,
+}: {
+  linked: { provider: string; email: string; createdAt: string }[];
+  hasPassword: boolean;
+  notice?: { ok: boolean; text: string } | null;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(notice ?? null);
+  const providers = [
+    { key: 'google', label: 'Google' },
+    { key: 'discord', label: 'Discord' },
+  ] as const;
+
+  const unlink = async (provider: string) => {
+    setBusy(provider);
+    setMessage(null);
+    try {
+      await send('/api/account/oauth/unlink', 'POST', { provider });
+      setMessage({ ok: true, text: `${provider === 'google' ? 'Google' : 'Discord'} was unlinked from your account.` });
+      router.refresh();
+    } catch (err) {
+      setMessage({ ok: false, text: err instanceof Error ? err.message : 'Could not unlink that sign-in method.' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="card-base p-5 sm:p-6">
+      <h2 className="flex items-center gap-2 font-display text-base font-bold text-ink"><ShieldCheck className="h-4 w-4 text-brand" /> Sign-in methods</h2>
+      <p className="mt-1 text-xs leading-relaxed text-muted">Link Google or Discord to sign in with one click. The provider email must be verified and match your account email. Staff and admin accounts always sign in with a password and two-factor authentication.</p>
+      <div className="mt-4 space-y-2.5">
+        {providers.map((provider) => {
+          const identity = linked.find((item) => item.provider === provider.key);
+          return (
+            <div key={provider.key} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-elevated/40 px-3.5 py-3">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-ink">{provider.label}</p>
+                <p className="mt-0.5 truncate text-[11px] text-muted">{identity ? `Linked as ${identity.email}` : 'Not linked'}</p>
+              </div>
+              {identity ? (
+                <button type="button" disabled={busy !== null} onClick={() => void unlink(provider.key)} className="inline-flex h-9 items-center justify-center gap-2 rounded-xl border border-danger/30 bg-danger/10 px-3 text-xs font-bold text-danger transition hover:bg-danger/15 disabled:opacity-60">
+                  {busy === provider.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />} Unlink
+                </button>
+              ) : (
+                <a href={`/api/auth/oauth/${provider.key}/start?mode=link`} className="inline-flex h-9 items-center justify-center rounded-xl border border-line bg-card px-3 text-xs font-bold text-ink transition hover:border-brand/40">
+                  Link {provider.label}
+                </a>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {!hasPassword && (
+        <p className="mt-3 rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-2.5 text-xs font-semibold text-warning">Your account has no password yet. You cannot unlink your last sign-in method. Use Forgot Password to set a password first.</p>
+      )}
+      {message && (
+        <p className={cn('mt-3 rounded-xl border px-3.5 py-2.5 text-xs font-semibold', message.ok ? 'border-brand/30 bg-brand-soft text-brand' : 'border-danger/30 bg-danger/10 text-danger')} role="status">
+          {message.text}
+        </p>
+      )}
+    </div>
   );
 }
 

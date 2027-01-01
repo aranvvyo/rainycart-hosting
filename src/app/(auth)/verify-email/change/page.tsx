@@ -1,9 +1,6 @@
-import type { Metadata } from 'next';
-import { EmailChangeVerify } from '@/components/email-change-verify';
+import { redirect } from 'next/navigation';
 
-export const metadata: Metadata = { title: 'Confirm email change' };
-
-export default async function VerifyEmailChangePage({ searchParams }: { searchParams: Promise<{ token?: string }> }) {
-  const { token } = await searchParams;
-  return <EmailChangeVerify token={token} />;
+/** Email changes are confirmed with a 6-digit code on /dashboard/account. Old links land here. */
+export default function VerifyEmailChangePage() {
+  redirect('/dashboard/account');
 }
