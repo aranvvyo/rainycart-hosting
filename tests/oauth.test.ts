@@ -429,6 +429,127 @@ test('OAuth unlink is refused when it would leave no sign-in method', async () =
   assert.equal(await prisma.oAuthIdentity.count({ where: { userId: withPassword.id } }), 0);
 });
 
+test('OAuth state cookie: start sets a scoped HttpOnly cookie and callback clears it', async () => {
+  await setup();
+  await customerRole();
+  const profile = googleProfile({ sub: `${RUN}-cookie-sub`, email: `${RUN}-cookie@example.test` });
+  emails.push(profile.email as string);
+  mockProvider('google', profile);
+  const started = await startFlow('google');
+  const rawStart = started.setCookies.find((c) => c.startsWith(`${oauthLib.OAUTH_STATE_COOKIE}=`)) ?? '';
+  assert.ok(rawStart, 'start must set the state cookie');
+  assert.match(rawStart, /HttpOnly/i);
+  assert.match(rawStart, /SameSite=Lax/i);
+  assert.match(rawStart, /Path=\/api\/auth\/oauth/i);
+  assert.match(rawStart, new RegExp(`Max-Age=${Math.floor(oauthLib.OAUTH_STATE_TTL_MS / 1000)}`, 'i'));
+  assert.equal(rawStart.includes('google-client-secret.test'), false);
+
+  const result = await callbackRequest('google', { state: parseState(started.location), stateCookie: started.stateCookie });
+  assert.equal(new URL(result.location).pathname, '/dashboard');
+  const rawClear = result.setCookies.find((c) => c.startsWith(`${oauthLib.OAUTH_STATE_COOKIE}=`)) ?? '';
+  assert.ok(rawClear, 'callback must clear the state cookie');
+  assert.match(rawClear, /Max-Age=0/i);
+  assert.match(rawClear, /Path=\/api\/auth\/oauth/i);
+  assert.ok(cookiePair(result.setCookies, 'rc_session'), 'session cookie is set after success');
+});
+
+test('OAuth state bound to the provider and expiry is rejected with no session', async () => {
+  await setup();
+  await customerRole();
+  const profile = googleProfile({ sub: `${RUN}-bind-sub`, email: `${RUN}-bind@example.test` });
+  emails.push(profile.email as string);
+  const calls = mockProvider('google', profile);
+
+  const started = await startFlow('google');
+  const state = parseState(started.location);
+  const crossProvider = await callbackRequest('discord', { state, stateCookie: started.stateCookie });
+  assert.equal(crossProvider.response.status, 303);
+  assert.equal(new URL(crossProvider.location).searchParams.get('oauthError'), 'state');
+  assert.equal(cookiePair(crossProvider.setCookies, 'rc_session'), null);
+  assert.equal(calls.token, 0, 'provider must not be called for a wrong-provider state');
+
+  const { sha256 } = await import('../src/lib/crypto');
+  await prisma.oAuthState.updateMany({ where: { stateHash: sha256(state) }, data: { expiresAt: new Date(Date.now() - 60_000) } });
+  const expired = await callbackRequest('google', { state, stateCookie: started.stateCookie });
+  assert.equal(new URL(expired.location).searchParams.get('oauthError'), 'state');
+  assert.equal(cookiePair(expired.setCookies, 'rc_session'), null);
+  assert.equal(calls.token, 0, 'provider must not be called for an expired state');
+  assert.equal(await prisma.user.count({ where: { email: profile.email as string } }), 0);
+});
+
+test('OAuth provider errors: access denied, token error, missing token, profile error and network failure are refused safely', async () => {
+  await setup();
+  const role = await customerRole();
+  const { randomToken, sha256 } = await import('../src/lib/crypto');
+
+  // Provider redirects back with error=access_denied -> cancelled.
+  mockProvider('google', googleProfile());
+  const cancelledStart = await startFlow('google');
+  const cancelled = await callbackGET(
+    getRequest(
+      `http://localhost:3000/api/auth/oauth/google/callback?error=access_denied&state=${parseState(cancelledStart.location)}`,
+      cancelledStart.stateCookie ?? undefined
+    ),
+    { params: Promise.resolve({ provider: 'google' }) }
+  );
+  assert.equal(cancelled.status, 303);
+  assert.equal(new URL(cancelled.headers.get('location') ?? '').searchParams.get('oauthError'), 'cancelled');
+
+  type FailureMode = 'token_400' | 'token_no_token' | 'token_network' | 'userinfo_500' | 'userinfo_network';
+  const modes: FailureMode[] = ['token_400', 'token_no_token', 'token_network', 'userinfo_500', 'userinfo_network'];
+  for (const mode of modes) {
+    const profile = googleProfile({ sub: `${RUN}-err-${mode}`, email: `${RUN}-err-${mode}@example.test` });
+    emails.push(profile.email as string);
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes('/google/token')) {
+        if (mode === 'token_network') throw new Error('network down');
+        if (mode === 'token_400') {
+          return new Response(JSON.stringify({ error: 'invalid_grant', error_description: 'provider-secret-detail' }), {
+            status: 400,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ token_type: 'Bearer' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.includes('/google/userinfo')) {
+        if (mode === 'userinfo_network') throw new Error('network down');
+        if (mode === 'userinfo_500') return new Response('upstream error', { status: 500 });
+        return new Response(JSON.stringify(profile), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      throw new Error(`Unexpected fetch in test: ${url}`);
+    }) as typeof fetch;
+
+    const started = await startFlow('google');
+    const result = await callbackRequest('google', { state: parseState(started.location), stateCookie: started.stateCookie });
+    assert.equal(result.response.status, 303, mode);
+    assert.equal(new URL(result.location).pathname, '/login', mode);
+    assert.equal(new URL(result.location).searchParams.get('oauthError'), 'failed', mode);
+    assert.equal(cookiePair(result.setCookies, 'rc_session'), null, `${mode} must not create a session`);
+    assert.equal(result.location.includes('provider-secret-detail'), false, `${mode} must not leak provider details`);
+    assert.equal(result.location.includes('token'), false, `${mode} must not put token details in the URL`);
+    assert.equal(await prisma.user.count({ where: { email: profile.email as string } }), 0, `${mode} must not create an account`);
+  }
+
+  // Link mode token error returns to the account page with failed and does not create a session.
+  const email = `${RUN}-linkerr@example.test`;
+  emails.push(email);
+  const user = await prisma.user.create({
+    data: { name: 'Link Error User', email, passwordHash: 'x', roleId: role.id, status: 'ACTIVE', emailVerifiedAt: new Date() },
+  });
+  userIds.push(user.id);
+  const sessionToken = randomToken(32);
+  await prisma.session.create({ data: { userId: user.id, tokenHash: sha256(sessionToken), csrfToken: 'csrf', expiresAt: new Date(Date.now() + 3600_000) } });
+  const sessionCookie = `rc_session=${sessionToken}`;
+  globalThis.fetch = (async () => new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400, headers: { 'Content-Type': 'application/json' } })) as typeof fetch;
+  const linkStart = await startFlow('google', { mode: 'link', cookie: sessionCookie });
+  const linkErr = await callbackRequest('google', { state: parseState(linkStart.location), stateCookie: linkStart.stateCookie, cookie: sessionCookie });
+  assert.equal(new URL(linkErr.location).pathname, '/dashboard/account');
+  assert.equal(new URL(linkErr.location).searchParams.get('oauthError'), 'failed');
+  assert.equal(await prisma.session.count({ where: { userId: user.id } }), 1, 'link failure must not add a session');
+  assert.equal(await prisma.oAuthIdentity.count({ where: { userId: user.id } }), 0, 'link failure must not link the provider');
+});
+
 test('OAuth start without provider env names redirects with unavailable and never calls the provider', async () => {
   await setup();
   delete process.env.GOOGLE_CLIENT_ID;

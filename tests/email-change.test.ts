@@ -212,3 +212,82 @@ test('email change: resend within cooldown is refused with a retry time; after c
   assert.equal(confirmed.ok, true);
   assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).email, newEmail);
 });
+
+test('email change: cooldown refusal sends no new email, keeps the old code valid and does not change the account', async () => {
+  await setup();
+  const user = await makeUser('cd-keep');
+  const newEmail = `${RUN}-cd-keep-new@example.test`;
+  emails.push(newEmail);
+  const first = await emailChange.startEmailChange({ user, newEmail });
+  assert.equal(first.ok, true);
+  const code = extractCode(captured.find((mail) => mail.to === newEmail));
+  const sentBefore = captured.length;
+
+  const during = await emailChange.startEmailChange({ user, newEmail });
+  assert.equal(during.ok, false);
+  assert.equal(during.status, 429);
+  assert.equal(JSON.stringify(during).includes(code), false, 'cooldown response must not contain the code');
+  const sentDuring = captured.slice(sentBefore).filter((mail) => mail.to === newEmail || mail.to === user.email);
+  assert.equal(sentDuring.length, 0, 'a refused resend must not send any email');
+  assert.equal(await prisma.emailOtp.count({ where: { email: newEmail, purpose: 'EMAIL_CHANGE', consumedAt: null } }), 1, 'a refused resend must not create another code');
+
+  const confirmed = await emailChange.confirmEmailChange({ user, newEmail, code });
+  assert.equal(confirmed.ok, true, 'the code from the first request must still work after a refused resend');
+  assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).email, newEmail);
+});
+
+test('email change: wrong code keeps sessions, successful confirm revokes every other session', async () => {
+  await setup();
+  const user = await makeUser('revoke');
+  const newEmail = `${RUN}-revoke-new@example.test`;
+  emails.push(newEmail);
+  const { sha256 } = await import('../src/lib/crypto');
+  const currentHash = sha256('revoke-current-token');
+  const otherHashes = [sha256('revoke-other-1'), sha256('revoke-other-2')];
+  await prisma.session.createMany({
+    data: [
+      { userId: user.id, tokenHash: currentHash, csrfToken: 'rc1', expiresAt: new Date(Date.now() + 3600_000) },
+      { userId: user.id, tokenHash: otherHashes[0], csrfToken: 'rc2', expiresAt: new Date(Date.now() + 3600_000) },
+      { userId: user.id, tokenHash: otherHashes[1], csrfToken: 'rc3', expiresAt: new Date(Date.now() + 3600_000) },
+    ],
+  });
+  const started = await emailChange.startEmailChange({ user, newEmail });
+  assert.equal(started.ok, true);
+  const code = extractCode(captured.find((mail) => mail.to === newEmail));
+  const wrongCode = code === '000000' ? '111111' : '000000';
+
+  const wrong = await emailChange.confirmEmailChange({ user, newEmail, code: wrongCode, currentSessionTokenHash: currentHash });
+  assert.equal(wrong.ok, false);
+  assert.equal(wrong.status, 400);
+  assert.ok((wrong.attemptsLeft ?? 0) >= 0);
+  assert.equal(await prisma.session.count({ where: { userId: user.id } }), 3, 'a wrong code must not revoke sessions');
+  assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).email, user.email);
+
+  const ok = await emailChange.confirmEmailChange({ user, newEmail, code, currentSessionTokenHash: currentHash });
+  assert.equal(ok.ok, true);
+  const remaining = await prisma.session.findMany({ where: { userId: user.id }, select: { tokenHash: true } });
+  assert.deepEqual(remaining.map((s) => s.tokenHash), [currentHash], 'only the current session must remain');
+  for (const hash of otherHashes) {
+    assert.equal(remaining.some((s) => s.tokenHash === hash), false, 'other sessions must be revoked');
+  }
+});
+
+test('email change: confirm with no current session hash revokes all sessions for that account', async () => {
+  await setup();
+  const user = await makeUser('revoke-all');
+  const newEmail = `${RUN}-revoke-all-new@example.test`;
+  emails.push(newEmail);
+  await prisma.session.createMany({
+    data: [
+      { userId: user.id, tokenHash: `${RUN}-all-1`, csrfToken: 'ra1', expiresAt: new Date(Date.now() + 3600_000) },
+      { userId: user.id, tokenHash: `${RUN}-all-2`, csrfToken: 'ra2', expiresAt: new Date(Date.now() + 3600_000) },
+    ],
+  });
+  const started = await emailChange.startEmailChange({ user, newEmail });
+  assert.equal(started.ok, true);
+  const code = extractCode(captured.find((mail) => mail.to === newEmail));
+  const ok = await emailChange.confirmEmailChange({ user, newEmail, code });
+  assert.equal(ok.ok, true);
+  assert.equal(await prisma.session.count({ where: { userId: user.id } }), 0, 'all sessions must be revoked when the current token is not supplied');
+  assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).email, newEmail);
+});
